@@ -11,7 +11,10 @@ export const INDEX_FILE = "index.json";
 export interface PageState {
   path: string;
   title: string;
+  /** Wall-clock time when this page was last synced. */
   lastEdited: string;
+  /** Notion's last_edited_time, cached for incremental block-fetch skip. */
+  notionLastEdited?: string;
 }
 
 export interface SyncIndex {

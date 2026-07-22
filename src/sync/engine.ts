@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { log } from "../utils/logger.ts";
 import type { EffectiveSelectors } from "../config/load.ts";
 import { createNotionClient } from "../notion/client.ts";
-import { buildTree, fetchAllBlocks, countPages } from "../notion/tree.ts";
+import { buildTree, fetchAllBlocks, countPages, flattenTree } from "../notion/tree.ts";
 import { writePageTree } from "../markdown/writer.ts";
 import {
   INDEX_DIR,
@@ -103,11 +103,15 @@ export async function sync(options: SyncOptions): Promise<void> {
   const pageCount = countPages(tree);
   log.info(`Found ${pageCount} pages`);
 
-  // 4. Fetch all blocks
+  // 4. Build cached Notion timestamps from prior index (used for incremental skip in Phase 3)
+  const cachedNotionLastEdited = buildCachedNotionLastEditedMap(index);
+  log.debug(`Loaded ${cachedNotionLastEdited.size} cached notionLastEdited entries from prior index`);
+
+  // 5. Fetch all blocks
   log.info("Fetching page content...");
   const treeWithBlocks = await fetchAllBlocks(client, tree);
 
-  // 5. Convert to markdown and write files
+  // 6. Convert to markdown and write files
   log.info("Writing markdown files...");
   const results = await writePageTree(treeWithBlocks, {
     outputDir: options.outputDir,
@@ -121,13 +125,16 @@ export async function sync(options: SyncOptions): Promise<void> {
     return;
   }
 
-  // 6. Update index with new page states
+  // 7. Update index with new page states
+  const nodesById = new Map(flattenTree(treeWithBlocks).map((node) => [node.id, node]));
   const pages: Record<string, PageState> = {};
   for (const [pageId, result] of results) {
+    const node = nodesById.get(pageId);
     pages[pageId] = {
       path: result.path,
       title: result.title,
       lastEdited: new Date().toISOString(),
+      notionLastEdited: node?.lastEditedTime,
     };
   }
 
@@ -138,7 +145,7 @@ export async function sync(options: SyncOptions): Promise<void> {
   };
   await writeIndex(options.outputDir, updatedIndex);
 
-  // 7. Remove stale files (pages deleted in Notion)
+  // 8. Remove stale files (pages deleted in Notion)
   const stalePageIds = findStalePages(index.pages, pages);
   if (stalePageIds.length > 0) {
     log.info(`Removing ${stalePageIds.length} stale files...`);
@@ -146,6 +153,19 @@ export async function sync(options: SyncOptions): Promise<void> {
   }
 
   log.info("Sync complete!");
+}
+
+/**
+ * Build a lookup of page id to cached Notion last_edited_time from the prior sync index.
+ */
+function buildCachedNotionLastEditedMap(index: SyncIndex): Map<string, string> {
+  const cached = new Map<string, string>();
+  for (const [pageId, state] of Object.entries(index.pages)) {
+    if (state.notionLastEdited !== undefined) {
+      cached.set(pageId, state.notionLastEdited);
+    }
+  }
+  return cached;
 }
 
 /**
