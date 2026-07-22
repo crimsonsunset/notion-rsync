@@ -124,6 +124,36 @@ describe("parseMarkdownBlocks", () => {
     expect(types(blocks)).toEqual(["paragraph"]);
   });
 
+  it("skips read-only meeting-notes sections on push", () => {
+    const md = [
+      "# Dev Sync",
+      "",
+      "## Summary",
+      "",
+      "Summary content",
+      "",
+      "## Notes",
+      "",
+      "Notes content",
+      "",
+      "## Transcript",
+      "",
+      "Transcript content",
+      "",
+      "## Follow-up",
+      "",
+      "User-added paragraph.",
+    ].join("\n");
+    const blocks = parseMarkdownBlocks(md);
+    expect(types(blocks)).toEqual(["heading_1", "heading_2", "paragraph"]);
+    expect((blocks[1]!["heading_2"] as { rich_text: Array<{ text: { content: string } }> }).rich_text[0]!
+      .text.content).toBe("Follow-up");
+    expect(
+      (blocks[2]!["paragraph"] as { rich_text: Array<{ text: { content: string } }> }).rich_text[0]!
+        .text.content
+    ).toBe("User-added paragraph.");
+  });
+
   it("separates blocks across blank lines", () => {
     const blocks = parseMarkdownBlocks("para one\n\npara two");
     expect(types(blocks)).toEqual(["paragraph", "paragraph"]);

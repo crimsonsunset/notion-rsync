@@ -91,6 +91,7 @@ function createUnsupportedBlock(blockId: string, message: string): UnsupportedBl
 export const DEFAULT_RETRY_ATTEMPTS = 5;
 
 let retryAttempts = DEFAULT_RETRY_ATTEMPTS;
+let includeTranscript = false;
 
 /**
  * Set the max retry count for rate-limited Notion API calls (config-driven runs).
@@ -104,6 +105,20 @@ export function setRetryAttempts(attempts: number): void {
  */
 export function resetRetryAttempts(): void {
   retryAttempts = DEFAULT_RETRY_ATTEMPTS;
+}
+
+/**
+ * Set whether meeting-notes transcript pointer content is fetched (config-driven runs).
+ */
+export function setIncludeTranscript(value: boolean): void {
+  includeTranscript = value;
+}
+
+/**
+ * Reset transcript fetch to the built-in default (off).
+ */
+export function resetIncludeTranscript(): void {
+  includeTranscript = false;
 }
 
 export interface NotionClientOptions {
@@ -308,6 +323,15 @@ async function enrichMeetingNotesBlock(
       client,
       notes_block_id,
       "meeting_notes_notes"
+    );
+  }
+
+  const { transcript_block_id } = payload.children ?? {};
+  if (includeTranscript && transcript_block_id) {
+    meetingContent.transcript = await fetchBlocksRecursive(
+      client,
+      transcript_block_id,
+      "meeting_notes_transcript"
     );
   }
 

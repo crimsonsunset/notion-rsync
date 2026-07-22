@@ -24,6 +24,8 @@ export interface SourceConfig {
   exclude?: string[];
   maxDepth?: number;
   dateFilter?: DateFilterConfig;
+  /** When true, fetch and render meeting-notes transcript sections (default false). */
+  includeTranscript?: boolean;
 }
 
 /** Raw config file shape after JSON parse */
@@ -33,6 +35,8 @@ export interface ConfigFile {
   retry?: RetryConfig;
   defaultExclude?: string[];
   defaultDateFilter?: DateFilterConfig;
+  /** Global default for meeting-notes transcript fetch (default false). */
+  includeTranscript?: boolean;
   sources: SourceConfig[];
 }
 
@@ -115,6 +119,16 @@ function assertOptionalNumber(value: unknown, label: string): number | undefined
   }
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
     throw new ConfigValidationError(`${label} must be a positive number`);
+  }
+  return value;
+}
+
+function assertOptionalBoolean(value: unknown, label: string): boolean | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== "boolean") {
+    throw new ConfigValidationError(`${label} must be a boolean`);
   }
   return value;
 }
@@ -214,6 +228,10 @@ function parseSource(value: unknown, index: number): SourceConfig {
   const exclude = assertStringArray(source["exclude"], `sources[${index}].exclude`);
   const maxDepth = assertOptionalNumber(source["maxDepth"], `sources[${index}].maxDepth`);
   const dateFilter = parseDateFilter(source["dateFilter"], `sources[${index}].dateFilter`);
+  const includeTranscript = assertOptionalBoolean(
+    source["includeTranscript"],
+    `sources[${index}].includeTranscript`
+  );
 
   for (const selector of [...(include ?? []), ...(exclude ?? [])]) {
     if (isNotionId(selector) && !NOTION_ID_PATTERN.test(normalizeNotionId(selector))) {
@@ -229,6 +247,7 @@ function parseSource(value: unknown, index: number): SourceConfig {
     ...(exclude !== undefined ? { exclude } : {}),
     ...(maxDepth !== undefined ? { maxDepth } : {}),
     ...(dateFilter !== undefined ? { dateFilter } : {}),
+    ...(includeTranscript !== undefined ? { includeTranscript } : {}),
   };
 }
 
@@ -249,6 +268,7 @@ export function validateConfig(raw: unknown): ConfigFile {
   const retry = parseRetry(config["retry"]);
   const defaultExclude = assertStringArray(config["defaultExclude"], "defaultExclude");
   const defaultDateFilter = parseDateFilter(config["defaultDateFilter"], "defaultDateFilter");
+  const includeTranscript = assertOptionalBoolean(config["includeTranscript"], "includeTranscript");
 
   for (const selector of defaultExclude ?? []) {
     if (isNotionId(selector) && !NOTION_ID_PATTERN.test(normalizeNotionId(selector))) {
@@ -262,6 +282,7 @@ export function validateConfig(raw: unknown): ConfigFile {
     ...(retry !== undefined ? { retry } : {}),
     ...(defaultExclude !== undefined ? { defaultExclude } : {}),
     ...(defaultDateFilter !== undefined ? { defaultDateFilter } : {}),
+    ...(includeTranscript !== undefined ? { includeTranscript } : {}),
     sources,
   };
 }

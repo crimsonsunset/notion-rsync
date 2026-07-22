@@ -19,6 +19,7 @@ import {
   fetchPage,
   getDatabaseTitle,
   getPageTitle,
+  setIncludeTranscript,
   setRetryAttempts,
   withRetry,
   DEFAULT_RETRY_ATTEMPTS,
@@ -35,6 +36,8 @@ export interface EffectiveSelectors {
   exclude: ParsedSelector[];
   defaultExclude: ParsedSelector[];
   dateFilter?: DateFilterConfig;
+  /** Resolved per-source meeting-notes transcript fetch flag (default false). */
+  includeTranscript?: boolean;
 }
 
 /** A source after id/name resolution and selector computation */
@@ -55,6 +58,8 @@ export interface ResolvedConfig {
   retry?: ConfigFile["retry"];
   defaultExclude: ParsedSelector[];
   defaultDateFilter?: DateFilterConfig;
+  /** Global default for meeting-notes transcript fetch. */
+  includeTranscript: boolean;
   sources: ResolvedSource[];
 }
 
@@ -162,19 +167,38 @@ function intersectDateFilters(
 }
 
 /**
+ * Resolve effective includeTranscript (per-source override, else global default).
+ */
+function resolveIncludeTranscript(
+  source?: boolean,
+  globalDefault?: boolean
+): boolean {
+  if (source !== undefined) {
+    return source;
+  }
+  return globalDefault ?? false;
+}
+
+/**
  * Build the effective include/exclude selector sets for one source.
  */
 export function computeEffectiveSelectors(
   source: SourceConfig,
   defaultExclude: ParsedSelector[],
-  defaultDateFilter?: DateFilterConfig
+  defaultDateFilter?: DateFilterConfig,
+  defaultIncludeTranscript?: boolean
 ): EffectiveSelectors {
   const dateFilter = intersectDateFilters(source.dateFilter, defaultDateFilter);
+  const includeTranscript = resolveIncludeTranscript(
+    source.includeTranscript,
+    defaultIncludeTranscript
+  );
 
   return {
     include: (source.include ?? []).map(classifySelector),
     exclude: (source.exclude ?? []).map(classifySelector),
     defaultExclude,
+    includeTranscript,
     ...(dateFilter !== undefined ? { dateFilter } : {}),
   };
 }
@@ -208,6 +232,7 @@ export async function resolveConfig(
 ): Promise<ResolvedConfig> {
   const defaultExclude = (config.defaultExclude ?? []).map(classifySelector);
   const defaultDateFilter = config.defaultDateFilter;
+  const defaultIncludeTranscript = config.includeTranscript ?? false;
   const namesBySource = new Map<string, string[]>();
 
   const sources: ResolvedSource[] = [];
@@ -231,7 +256,12 @@ export async function resolveConfig(
       name: resolvedName,
       output: source.output,
       outputDir: join(config.output ?? "./docs", source.output),
-      selectors: computeEffectiveSelectors(source, defaultExclude, defaultDateFilter),
+      selectors: computeEffectiveSelectors(
+        source,
+        defaultExclude,
+        defaultDateFilter,
+        defaultIncludeTranscript
+      ),
       ...(source.maxDepth !== undefined ? { maxDepth: source.maxDepth } : {}),
     });
   }
@@ -252,6 +282,7 @@ export async function resolveConfig(
     ...(config.retry !== undefined ? { retry: config.retry } : {}),
     defaultExclude,
     ...(defaultDateFilter !== undefined ? { defaultDateFilter } : {}),
+    includeTranscript: defaultIncludeTranscript,
     sources,
   };
 }
@@ -324,6 +355,8 @@ export function formatResolvedPlan(resolved: ResolvedConfig): string {
     lines.push(`Default dateFilter: ${formatDateFilter(resolved.defaultDateFilter)}`);
   }
 
+  lines.push(`Default includeTranscript: ${resolved.includeTranscript}`);
+
   lines.push("", "Sources:");
 
   for (const source of resolved.sources) {
@@ -346,6 +379,8 @@ export function formatResolvedPlan(resolved: ResolvedConfig): string {
     if (source.selectors.dateFilter !== undefined) {
       lines.push(`    effective dateFilter: ${formatDateFilter(source.selectors.dateFilter)}`);
     }
+
+    lines.push(`    effective includeTranscript: ${source.selectors.includeTranscript ?? false}`);
   }
 
   return lines.join("\n");
@@ -363,6 +398,7 @@ export async function syncResolvedSources(
 
   for (const source of resolved.sources) {
     log.info(`Syncing source "${source.name}" (${source.id}) → ${source.outputDir}`);
+    setIncludeTranscript(source.selectors.includeTranscript ?? false);
     await runSync({
       outputDir: source.outputDir,
       notionToken: options.notionToken,

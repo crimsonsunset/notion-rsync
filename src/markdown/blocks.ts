@@ -528,6 +528,11 @@ function renderMeetingNotesBlock(
     parts.push(`## Notes\n\n${notesMd}`);
   }
 
+  const transcriptMd = blocksToMarkdown(meetingContent?.transcript, context);
+  if (transcriptMd) {
+    parts.push(`## Transcript\n\n${transcriptMd}`);
+  }
+
   return parts.length > 0 ? parts.join("\n") : "";
 }
 

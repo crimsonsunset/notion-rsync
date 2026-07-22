@@ -13,6 +13,7 @@ const PAGE_ID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const MEETING_BLOCK_ID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const SUMMARY_POINTER_ID = "cccccccccccccccccccccccccccccccc";
 const NOTES_POINTER_ID = "dddddddddddddddddddddddddddddddd";
+const TRANSCRIPT_POINTER_ID = "11111111111111111111111111111111";
 const SUMMARY_PARAGRAPH_ID = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const NOTES_PARAGRAPH_ID = "ffffffffffffffffffffffffffffffff";
 
@@ -47,7 +48,7 @@ const fakeClient = {
   },
 } as unknown as Client;
 
-const { fetchBlocks } = await import("../client.ts");
+const { fetchBlocks, resetIncludeTranscript, setIncludeTranscript } = await import("../client.ts");
 
 /** Build a minimal paragraph block returned by pointer fetches. */
 function paragraphBlock(id: string, text: string): NotionBlock {
@@ -108,7 +109,10 @@ function meetingNotesBlock(
   };
 }
 
-function seedPopulatedMeetingPage(type: "transcription" | "meeting_notes"): void {
+function seedPopulatedMeetingPage(
+  type: "transcription" | "meeting_notes",
+  withTranscript = false
+): void {
   listResponses.set(PAGE_ID, {
     results: [
       meetingNotesBlock(type, {
@@ -117,6 +121,7 @@ function seedPopulatedMeetingPage(type: "transcription" | "meeting_notes"): void
         children: {
           summary_block_id: SUMMARY_POINTER_ID,
           notes_block_id: NOTES_POINTER_ID,
+          ...(withTranscript ? { transcript_block_id: TRANSCRIPT_POINTER_ID } : {}),
         },
       }),
     ],
@@ -135,6 +140,14 @@ function seedPopulatedMeetingPage(type: "transcription" | "meeting_notes"): void
     has_more: false,
     next_cursor: null,
   });
+
+  if (withTranscript) {
+    listResponses.set(TRANSCRIPT_POINTER_ID, {
+      results: [paragraphBlock("transcript-1", "Transcript content")],
+      has_more: false,
+      next_cursor: null,
+    });
+  }
 }
 
 describe("fetchBlocks meeting-notes pointer resolution", () => {
@@ -142,6 +155,7 @@ describe("fetchBlocks meeting-notes pointer resolution", () => {
     listResponses.clear();
     listCalls.length = 0;
     listMock.mockClear();
+    resetIncludeTranscript();
   });
 
   it("resolves summary and notes pointers for transcription blocks", async () => {
@@ -200,5 +214,35 @@ describe("fetchBlocks meeting-notes pointer resolution", () => {
     expect(meetingBlock.meetingContent?.notes).toBeUndefined();
     expect(listCalls).toHaveLength(1);
     expect(listCalls[0]?.block_id).toBe(PAGE_ID);
+  });
+
+  it("does not fetch transcript pointer when includeTranscript is false", async () => {
+    seedPopulatedMeetingPage("transcription", true);
+
+    const blocks = await fetchBlocks(fakeClient, PAGE_ID);
+    const meetingBlock = blocks[0] as MeetingNotesBlockResponse;
+
+    expect(meetingBlock.meetingContent?.transcript).toBeUndefined();
+    expect(listCalls.map((call) => call.block_id)).toEqual([
+      PAGE_ID,
+      SUMMARY_POINTER_ID,
+      NOTES_POINTER_ID,
+    ]);
+  });
+
+  it("fetches transcript pointer when includeTranscript is true", async () => {
+    seedPopulatedMeetingPage("meeting_notes", true);
+    setIncludeTranscript(true);
+
+    const blocks = await fetchBlocks(fakeClient, PAGE_ID);
+    const meetingBlock = blocks[0] as MeetingNotesBlockResponse;
+
+    expect(meetingBlock.meetingContent?.transcript).toHaveLength(1);
+    expect(listCalls.map((call) => call.block_id)).toEqual([
+      PAGE_ID,
+      SUMMARY_POINTER_ID,
+      NOTES_POINTER_ID,
+      TRANSCRIPT_POINTER_ID,
+    ]);
   });
 });

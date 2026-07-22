@@ -146,4 +146,27 @@ describe("blockToMarkdown meeting-notes rendering", () => {
     expect(result).toContain("*Status: summary_in_progress*\n");
     expect(result).toContain("## Summary\n\nPartial summary\n");
   });
+
+  it("renders transcript section when transcript content is present", () => {
+    const block = meetingNotesBlock("transcription", {
+      status: "notes_ready",
+      summary: [paragraphBlock("summary-1", "Summary content")],
+      transcript: [paragraphBlock("transcript-1", "Transcript content")],
+    });
+
+    const result = blockToMarkdown(block as NotionBlock);
+
+    expect(result).toContain("## Transcript\n\nTranscript content\n");
+  });
+
+  it("omits transcript section when transcript content is absent", () => {
+    const block = meetingNotesBlock("transcription", {
+      status: "notes_ready",
+      summary: [paragraphBlock("summary-1", "Summary content")],
+    });
+
+    const result = blockToMarkdown(block as NotionBlock);
+
+    expect(result).not.toContain("## Transcript");
+  });
 });
