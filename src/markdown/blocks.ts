@@ -3,12 +3,18 @@
  */
 
 import type { BlockObjectResponse } from "@notionhq/client/build/src/api-endpoints";
-import type { UnsupportedBlock } from "../notion/client.ts";
+import type {
+  MeetingNotesBlockResponse,
+  MeetingNotesPayload,
+  UnsupportedBlock,
+} from "../notion/client.ts";
 import type { PropertyValue } from "../notion/tree.ts";
 import { richTextToMarkdown, richTextToPlain } from "./rich-text.ts";
 
 // Extended block type with children attached during fetch
-export type NotionBlock = (BlockObjectResponse | UnsupportedBlock) & { children?: NotionBlock[] };
+export type NotionBlock = (BlockObjectResponse | UnsupportedBlock | MeetingNotesBlockResponse) & {
+  children?: NotionBlock[];
+};
 
 /**
  * Database entry info for rendering inline database tables
@@ -129,6 +135,10 @@ export function blockToMarkdown(block: NotionBlock, indent = 0, context?: Render
 
     case "api_unsupported":
       return renderApiUnsupported(block as unknown as UnsupportedBlock);
+
+    case "transcription":
+    case "meeting_notes":
+      return renderMeetingNotesBlock(block as MeetingNotesBlockResponse, context);
 
     default: {
       // Handle unofficial heading levels (h4-h6) that can exist as custom blocks
@@ -479,6 +489,46 @@ function renderChildren(children: NotionBlock[] | undefined, indent: number): st
   if (!children) return "";
 
   return children.map((child) => blockToMarkdown(child, indent)).join("");
+}
+
+/**
+ * Read meeting-notes payload from either API type key.
+ */
+function getMeetingNotesPayload(block: MeetingNotesBlockResponse): MeetingNotesPayload | undefined {
+  return block.transcription ?? block.meeting_notes;
+}
+
+/**
+ * Render a meeting-notes / transcription block as markdown sections.
+ */
+function renderMeetingNotesBlock(
+  block: MeetingNotesBlockResponse,
+  context?: RenderContext
+): string {
+  const payload = getMeetingNotesPayload(block);
+  const meetingContent = block.meetingContent;
+  const parts: string[] = [];
+
+  if (payload?.title?.length) {
+    parts.push(`# ${richTextToMarkdown(payload.title)}\n`);
+  }
+
+  const status = meetingContent?.status ?? payload?.status;
+  if (status && status !== "notes_ready") {
+    parts.push(`*Status: ${status}*\n`);
+  }
+
+  const summaryMd = blocksToMarkdown(meetingContent?.summary, context);
+  if (summaryMd) {
+    parts.push(`## Summary\n\n${summaryMd}`);
+  }
+
+  const notesMd = blocksToMarkdown(meetingContent?.notes, context);
+  if (notesMd) {
+    parts.push(`## Notes\n\n${notesMd}`);
+  }
+
+  return parts.length > 0 ? parts.join("\n") : "";
 }
 
 /**
