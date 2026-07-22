@@ -27,6 +27,8 @@ export interface SyncOptions {
   /** Per-source include/exclude selectors for build-time pruning. */
   selectors?: EffectiveSelectors;
   maxDepth?: number;
+  /** When true, root children land directly under outputDir (no root title slug). */
+  flattenRoot?: boolean;
 }
 
 /**
@@ -118,6 +120,7 @@ export async function sync(options: SyncOptions): Promise<void> {
   const results = await writePageTree(treeWithBlocks, {
     outputDir: options.outputDir,
     dryRun: options.dryRun,
+    ...(options.flattenRoot === true ? { flattenRoot: true } : {}),
   });
 
   log.info(`Processed ${results.size} pages`);

@@ -20,6 +20,43 @@ export interface WriterOptions {
   outputDir: string;
   /** Dry run - don't actually write */
   dryRun?: boolean;
+  /** When true, root children write directly under outputDir (no root title slug). */
+  flattenRoot?: boolean;
+}
+
+interface PageLayout {
+  childPathSegments: string[];
+  pageDir: string;
+  filePath: string;
+}
+
+/**
+ * Resolve on-disk layout for a page node with children.
+ */
+function resolvePageWithChildrenLayout(
+  page: PageNode,
+  dirPath: string,
+  pathSegments: string[],
+  flattenRoot: boolean,
+  isRootNode: boolean
+): PageLayout {
+  const dirName = slugify(page.title);
+  const shouldFlattenRoot = flattenRoot && isRootNode;
+
+  if (shouldFlattenRoot) {
+    return {
+      childPathSegments: pathSegments,
+      pageDir: dirPath,
+      filePath: join(dirPath, "index.md"),
+    };
+  }
+
+  const pageDir = join(dirPath, dirName);
+  return {
+    childPathSegments: [...pathSegments, dirName],
+    pageDir,
+    filePath: join(pageDir, "index.md"),
+  };
 }
 
 /**
@@ -35,7 +72,8 @@ export async function writePageTree(
 
   // First pass: build link map (page ID -> relative path)
   const linkMap: LinkMap = new Map();
-  buildLinkMap(tree, options.outputDir, [], usedFilenames, linkMap);
+  const flattenRoot = options.flattenRoot ?? false;
+  buildLinkMap(tree, options.outputDir, [], usedFilenames, linkMap, flattenRoot, true);
 
   // Reset for second pass
   usedFilenames.clear();
@@ -48,7 +86,9 @@ export async function writePageTree(
     usedFilenames,
     results,
     linkMap,
-    options.dryRun
+    options.dryRun,
+    flattenRoot,
+    true
   );
 
   return results;
@@ -62,7 +102,9 @@ function buildLinkMap(
   baseDir: string,
   pathSegments: string[],
   usedFilenames: Set<string>,
-  linkMap: LinkMap
+  linkMap: LinkMap,
+  flattenRoot: boolean,
+  isRootNode: boolean
 ): void {
   // Excluded leaf nodes (fully pruned subtrees) are never written and have no path.
   if (page.excluded && page.children.length === 0) {
@@ -74,7 +116,15 @@ function buildLinkMap(
   if (page.excluded) {
     const dirName = slugify(page.title);
     for (const child of page.children) {
-      buildLinkMap(child, baseDir, [...pathSegments, dirName], usedFilenames, linkMap);
+      buildLinkMap(
+        child,
+        baseDir,
+        [...pathSegments, dirName],
+        usedFilenames,
+        linkMap,
+        flattenRoot,
+        false
+      );
     }
     return;
   }
@@ -85,13 +135,25 @@ function buildLinkMap(
   let filePath: string;
 
   if (hasChildren) {
-    const dirName = slugify(page.title);
-    const pageDir = join(dirPath, dirName);
-    filePath = join(pageDir, "index.md");
+    const layout = resolvePageWithChildrenLayout(
+      page,
+      dirPath,
+      pathSegments,
+      flattenRoot,
+      isRootNode
+    );
+    filePath = layout.filePath;
 
-    // Process children
     for (const child of page.children) {
-      buildLinkMap(child, baseDir, [...pathSegments, dirName], usedFilenames, linkMap);
+      buildLinkMap(
+        child,
+        baseDir,
+        layout.childPathSegments,
+        usedFilenames,
+        linkMap,
+        flattenRoot,
+        false
+      );
     }
   } else {
     const baseFilename = slugify(page.title) + ".md";
@@ -115,7 +177,9 @@ async function writePageRecursive(
   usedFilenames: Set<string>,
   results: Map<string, WriteResult>,
   linkMap: LinkMap,
-  dryRun?: boolean
+  dryRun?: boolean,
+  flattenRoot = false,
+  isRootNode = false
 ): Promise<void> {
   // Fully pruned excluded subtree: nothing to write, nothing to recurse into.
   if (page.excluded && page.children.length === 0) {
@@ -135,7 +199,9 @@ async function writePageRecursive(
         usedFilenames,
         results,
         linkMap,
-        dryRun
+        dryRun,
+        flattenRoot,
+        false
       );
     }
     return;
@@ -161,16 +227,24 @@ async function writePageRecursive(
     });
 
     if (page.children.length > 0) {
-      const dirName = slugify(page.title);
+      const layout = resolvePageWithChildrenLayout(
+        page,
+        join(baseDir, ...pathSegments),
+        pathSegments,
+        flattenRoot,
+        isRootNode
+      );
       for (const child of page.children) {
         await writePageRecursive(
           child,
           baseDir,
-          [...pathSegments, dirName],
+          layout.childPathSegments,
           usedFilenames,
           results,
           linkMap,
-          dryRun
+          dryRun,
+          flattenRoot,
+          false
         );
       }
     }
@@ -185,27 +259,31 @@ async function writePageRecursive(
   let filePath: string;
 
   if (hasChildren) {
-    // Pages with children become directories with index.md
-    const dirName = slugify(page.title);
-    const pageDir = join(dirPath, dirName);
+    const layout = resolvePageWithChildrenLayout(
+      page,
+      dirPath,
+      pathSegments,
+      flattenRoot,
+      isRootNode
+    );
     filename = "index.md";
-    filePath = join(pageDir, filename);
+    filePath = layout.filePath;
 
-    // Create directory
     if (!dryRun) {
-      await mkdir(pageDir, { recursive: true });
+      await mkdir(layout.pageDir, { recursive: true });
     }
 
-    // Write children
     for (const child of page.children) {
       await writePageRecursive(
         child,
         baseDir,
-        [...pathSegments, dirName],
+        layout.childPathSegments,
         usedFilenames,
         results,
         linkMap,
-        dryRun
+        dryRun,
+        flattenRoot,
+        false
       );
     }
   } else {

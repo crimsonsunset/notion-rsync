@@ -55,3 +55,51 @@ describe("writePageTree incremental skip", () => {
     writeFileSpy.mockRestore();
   });
 });
+
+describe("writePageTree flattenRoot", () => {
+  let outputDir: string;
+
+  beforeEach(async () => {
+    outputDir = await mkdtemp(join(tmpdir(), "notion-rsync-writer-flatten-"));
+  });
+
+  afterEach(async () => {
+    await rm(outputDir, { recursive: true, force: true });
+  });
+
+  it("writes root children directly under outputDir when flattenRoot is true", async () => {
+    const rootId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const childId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    const tree: PageNode = {
+      id: rootId,
+      title: "Job Notes",
+      lastEditedTime: "2026-01-01T00:00:00.000Z",
+      children: [
+        {
+          id: childId,
+          title: "Mesh",
+          lastEditedTime: "2026-01-02T00:00:00.000Z",
+          children: [
+            {
+              id: "cccccccccccccccccccccccccccccccc",
+              title: "Meeting",
+              lastEditedTime: "2026-01-03T00:00:00.000Z",
+              children: [],
+              blocks: [],
+            },
+          ],
+          blocks: [],
+        },
+      ],
+      blocks: [],
+    };
+
+    const results = await writePageTree(tree, { outputDir, flattenRoot: true });
+
+    expect(results.get(rootId)?.path).toBe("index.md");
+    expect(results.get(childId)?.path).toBe("mesh/index.md");
+    await access(join(outputDir, "index.md"));
+    await access(join(outputDir, "mesh/index.md"));
+  });
+});

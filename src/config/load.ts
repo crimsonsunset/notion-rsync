@@ -48,6 +48,7 @@ export interface ResolvedSource {
   outputDir: string;
   selectors: EffectiveSelectors;
   maxDepth?: number;
+  flattenRoot?: boolean;
 }
 
 /** Fully loaded and resolved config ready for orchestration */
@@ -260,6 +261,7 @@ export async function resolveConfig(
         defaultIncludeTranscript
       ),
       ...(source.maxDepth !== undefined ? { maxDepth: source.maxDepth } : {}),
+      ...(source.flattenRoot !== undefined ? { flattenRoot: source.flattenRoot } : {}),
     });
   }
 
@@ -377,6 +379,10 @@ export function formatResolvedPlan(resolved: ResolvedConfig): string {
       lines.push(`    effective dateFilter: ${formatDateFilter(source.selectors.dateFilter)}`);
     }
 
+    if (source.flattenRoot === true) {
+      lines.push("    flattenRoot: true");
+    }
+
     lines.push(`    effective includeTranscript: ${source.selectors.includeTranscript ?? false}`);
   }
 
@@ -403,6 +409,7 @@ export async function syncResolvedSources(
       rootPageId: source.id,
       selectors: source.selectors,
       ...(source.maxDepth !== undefined ? { maxDepth: source.maxDepth } : {}),
+      ...(source.flattenRoot !== undefined ? { flattenRoot: source.flattenRoot } : {}),
     });
   }
 }

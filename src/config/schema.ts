@@ -26,6 +26,8 @@ export interface SourceConfig {
   dateFilter?: DateFilterConfig;
   /** When true, fetch and render meeting-notes transcript sections (default false). */
   includeTranscript?: boolean;
+  /** When true, write root children directly under outputDir (skip root title slug). */
+  flattenRoot?: boolean;
 }
 
 /** Raw config file shape after JSON parse */
@@ -232,6 +234,10 @@ function parseSource(value: unknown, index: number): SourceConfig {
     source["includeTranscript"],
     `sources[${index}].includeTranscript`
   );
+  const flattenRoot = assertOptionalBoolean(
+    source["flattenRoot"],
+    `sources[${index}].flattenRoot`
+  );
 
   for (const selector of [...(include ?? []), ...(exclude ?? [])]) {
     if (isNotionId(selector) && !NOTION_ID_PATTERN.test(normalizeNotionId(selector))) {
@@ -248,6 +254,7 @@ function parseSource(value: unknown, index: number): SourceConfig {
     ...(maxDepth !== undefined ? { maxDepth } : {}),
     ...(dateFilter !== undefined ? { dateFilter } : {}),
     ...(includeTranscript !== undefined ? { includeTranscript } : {}),
+    ...(flattenRoot !== undefined ? { flattenRoot } : {}),
   };
 }
 
