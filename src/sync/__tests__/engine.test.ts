@@ -188,3 +188,49 @@ describe("sync date filter stale cleanup", () => {
     expect(indexAfterSecond?.pages[SYNC_ROOT_ID]).toBeDefined();
   });
 });
+
+describe("sync incremental block fetch", () => {
+  let outputDir: string;
+
+  beforeEach(async () => {
+    outputDir = await mkdtemp(join(tmpdir(), "notion-rsync-engine-incremental-"));
+    pagesById.clear();
+    childrenById.clear();
+    fetchPageMock.mockClear();
+    fetchChildrenMock.mockClear();
+    fetchBlocksMock.mockClear();
+    resetTreeConcurrency();
+
+    const root = makePage(SYNC_ROOT_ID, "Root", "2026-07-01T00:00:00.000Z");
+    const leaf = makePage(STALE_LEAF_ID, "Leaf", "2026-06-15T00:00:00.000Z");
+    pagesById.set(SYNC_ROOT_ID, root);
+    pagesById.set(STALE_LEAF_ID, leaf);
+    childrenById.set(SYNC_ROOT_ID, { pages: [leaf], databaseIds: [] });
+  });
+
+  afterEach(async () => {
+    await rm(outputDir, { recursive: true, force: true });
+  });
+
+  it("makes zero block-content fetch calls on a second sync with no upstream changes", async () => {
+    await sync({
+      outputDir,
+      notionToken: "fake-token",
+      dryRun: false,
+      rootPageId: SYNC_ROOT_ID,
+    });
+
+    expect(fetchBlocksMock.mock.calls.length).toBeGreaterThan(0);
+
+    fetchBlocksMock.mockClear();
+
+    await sync({
+      outputDir,
+      notionToken: "fake-token",
+      dryRun: false,
+      rootPageId: SYNC_ROOT_ID,
+    });
+
+    expect(fetchBlocksMock).not.toHaveBeenCalled();
+  });
+});

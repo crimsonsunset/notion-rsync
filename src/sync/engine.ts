@@ -109,7 +109,7 @@ export async function sync(options: SyncOptions): Promise<void> {
 
   // 5. Fetch all blocks
   log.info("Fetching page content...");
-  const treeWithBlocks = await fetchAllBlocks(client, tree);
+  const treeWithBlocks = await fetchAllBlocks(client, tree, cachedNotionLastEdited);
 
   // 6. Convert to markdown and write files
   log.info("Writing markdown files...");

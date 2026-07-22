@@ -141,6 +141,41 @@ async function writePageRecursive(
     return;
   }
 
+  // Incremental skip: blocks not re-fetched because last_edited_time unchanged.
+  // Leave the existing file on disk but still register a WriteResult for the index.
+  if (page.blocks === null && !page.isDatabase) {
+    const relativePath =
+      linkMap.get(page.id) ?? linkMap.get(page.id.replace(/-/g, "")) ?? null;
+    if (!relativePath) {
+      return;
+    }
+
+    const filePath = join(baseDir, relativePath);
+    usedFilenames.add(filePath);
+
+    results.set(page.id, {
+      pageId: page.id,
+      path: relativePath,
+      title: page.title,
+    });
+
+    if (page.children.length > 0) {
+      const dirName = slugify(page.title);
+      for (const child of page.children) {
+        await writePageRecursive(
+          child,
+          baseDir,
+          [...pathSegments, dirName],
+          usedFilenames,
+          results,
+          linkMap,
+          dryRun
+        );
+      }
+    }
+    return;
+  }
+
   // Determine directory and filename
   const dirPath = join(baseDir, ...pathSegments);
   const hasChildren = page.children.length > 0;

@@ -394,14 +394,41 @@ export async function fetchPageBlocks(client: Client, node: PageNode): Promise<P
 }
 
 /**
- * Fetch blocks for all pages in the tree (parallel)
+ * Return true when a node's Notion last_edited_time matches the prior sync index cache.
  */
-export async function fetchAllBlocks(client: Client, tree: PageNode): Promise<PageNode> {
-  // Skip database nodes (no content) and excluded nodes (never written, so fetching wastes a call)
-  const withBlocks = tree.isDatabase || tree.excluded ? tree : await fetchPageBlocks(client, tree);
+function isIncrementallyUnchanged(
+  node: PageNode,
+  cachedNotionLastEdited?: Map<string, string>
+): boolean {
+  if (!cachedNotionLastEdited) {
+    return false;
+  }
+
+  const cachedTime = cachedNotionLastEdited.get(node.id);
+  return cachedTime !== undefined && node.lastEditedTime === cachedTime;
+}
+
+/**
+ * Fetch blocks for all pages in the tree (parallel).
+ * Skips block fetch for database/excluded nodes and pages whose last_edited_time
+ * matches the cached value from the prior sync index.
+ */
+export async function fetchAllBlocks(
+  client: Client,
+  tree: PageNode,
+  cachedNotionLastEdited?: Map<string, string>
+): Promise<PageNode> {
+  const skipFetch =
+    tree.isDatabase ||
+    tree.excluded ||
+    isIncrementallyUnchanged(tree, cachedNotionLastEdited);
+
+  const withBlocks = skipFetch ? tree : await fetchPageBlocks(client, tree);
 
   // Fetch children's blocks in parallel
-  const childPromises = withBlocks.children.map((child) => fetchAllBlocks(client, child));
+  const childPromises = withBlocks.children.map((child) =>
+    fetchAllBlocks(client, child, cachedNotionLastEdited)
+  );
   const childrenWithBlocks = await runWithConcurrency(childPromises, treeConcurrency);
 
   return {

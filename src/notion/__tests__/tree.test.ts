@@ -5,6 +5,7 @@
 import { describe, it, expect, mock, beforeEach } from "bun:test";
 import type { Client } from "@notionhq/client";
 import type { EffectiveSelectors } from "../../config/load.ts";
+import type { PageNode } from "../tree.ts";
 
 const PARENT_ID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const CHILD_ID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -54,9 +55,12 @@ const fetchChildrenMock = mock(
   }
 );
 
+const fetchBlocksMock = mock(async (_client: Client, _pageId: string) => []);
+
 mock.module("../client.ts", () => ({
   fetchPage: fetchPageMock,
   fetchChildren: fetchChildrenMock,
+  fetchBlocks: fetchBlocksMock,
   fetchDatabase: mock(async () => {
     throw new Error("fetchDatabase not used in these tests");
   }),
@@ -68,7 +72,7 @@ mock.module("../client.ts", () => ({
   withRetry: <T>(fn: () => Promise<T>) => fn(),
 }));
 
-const { buildPageTree, resetTreeConcurrency } = await import("../tree.ts");
+const { buildPageTree, fetchAllBlocks, resetTreeConcurrency } = await import("../tree.ts");
 
 const fakeClient = {} as Client;
 
@@ -120,5 +124,73 @@ describe("buildPageTree date filter integration", () => {
     expect(tree.excluded).toBe(true);
     expect(tree.children).toHaveLength(0);
     expect(fetchChildrenMock).toHaveBeenCalledWith(fakeClient, PARENT_ID);
+  });
+});
+
+describe("fetchAllBlocks incremental skip", () => {
+  beforeEach(() => {
+    fetchBlocksMock.mockClear();
+    resetTreeConcurrency();
+  });
+
+  it("fetches blocks only for pages whose lastEditedTime differs from the cache", async () => {
+    const unchangedId = "cccccccccccccccccccccccccccccccc";
+    const changedId = "dddddddddddddddddddddddddddddddd";
+    const unchangedTime = "2026-01-01T00:00:00.000Z";
+    const changedTime = "2026-06-01T00:00:00.000Z";
+
+    const tree: PageNode = {
+      id: unchangedId,
+      title: "Unchanged Root",
+      lastEditedTime: unchangedTime,
+      children: [
+        {
+          id: changedId,
+          title: "Changed Child",
+          lastEditedTime: changedTime,
+          children: [],
+          blocks: null,
+        },
+      ],
+      blocks: null,
+    };
+
+    const cached = new Map<string, string>([
+      [unchangedId, unchangedTime],
+      [changedId, "2026-01-01T00:00:00.000Z"],
+    ]);
+
+    const result = await fetchAllBlocks(fakeClient, tree, cached);
+
+    expect(fetchBlocksMock).toHaveBeenCalledTimes(1);
+    expect(fetchBlocksMock).toHaveBeenCalledWith(fakeClient, changedId);
+    expect(result.blocks).toBeNull();
+    expect(result.children[0]?.blocks).toEqual([]);
+    expect(result.children[0]?.lastEditedTime).toBe(changedTime);
+  });
+
+  it("fetches all pages when no cache map is provided", async () => {
+    const pageA = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+    const pageB = "ffffffffffffffffffffffffffffffff";
+
+    const tree: PageNode = {
+      id: pageA,
+      title: "Page A",
+      lastEditedTime: "2026-01-01T00:00:00.000Z",
+      children: [
+        {
+          id: pageB,
+          title: "Page B",
+          lastEditedTime: "2026-02-01T00:00:00.000Z",
+          children: [],
+          blocks: null,
+        },
+      ],
+      blocks: null,
+    };
+
+    await fetchAllBlocks(fakeClient, tree);
+
+    expect(fetchBlocksMock).toHaveBeenCalledTimes(2);
   });
 });
