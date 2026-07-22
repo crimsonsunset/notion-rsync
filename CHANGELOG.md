@@ -46,6 +46,15 @@ All notable changes to this project will be documented in this file.
   via npm **Trusted Publishing (OIDC)** — no `NPM_TOKEN` secret — with automatic
   provenance.
 
+- **Rate-limit pacing** - Proactive interval gate (~2.7 req/sec, 370ms minimum
+  between calls) in front of every Notion API request via `withRetry` (pull and
+  push). Self-throttles before hitting 429s; hardcoded with no new config field.
+
+- **Incremental pull sync** - Caches each page's Notion `last_edited_time` in
+  `.notion-rsync/index.json` as `notionLastEdited`. On repeat syncs, unchanged
+  pages skip block-content API calls and local file rewrites. The tree crawl still
+  runs every time to detect new, moved, or deleted pages.
+
 ### Notes
 
 - Content updates use clear-and-replace (no block-level diffing yet).

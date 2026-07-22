@@ -205,7 +205,7 @@ See [PLAN-STAGE-2.md](./PLAN-STAGE-2.md) for full details.
 
 13. **Databases in column layouts** - Databases embedded inside column blocks (or other container blocks like toggles) aren't returned by `fetchChildren()`. Need to recursively scan all blocks with `has_children` to find `child_database` blocks nested anywhere in the page structure.
 
-14. **Rate limiting is real** - Notion API returns 429 errors with parallel requests. Reduce concurrency (5 → 2) and add retry with exponential backoff. The `Retry-After` header indicates how long to wait.
+14. **Rate limiting is real** - Notion API returns 429 errors with parallel requests. Reduce concurrency (5 → 2) and add retry with exponential backoff. The `Retry-After` header indicates how long to wait. **Resolved (Jul 2026):** proactive interval gate (~2.7 req/sec) wired into `withRetry` for all pull/push API calls, plus incremental pull skip (`notionLastEdited` in the sync index) so repeat syncs avoid re-fetching and re-writing unchanged pages. See `docs/rate-limit-throttle-and-incremental-sync-plan.md`.
 
 15. **Inline databases need context** - When rendering `child_database` blocks, the block renderer doesn't have access to the database's entries. Solution: build a `RenderContext` from the page's children that maps database IDs to their entries, then pass it through the rendering pipeline. This allows inline databases to render as tables showing page titles and properties.
 

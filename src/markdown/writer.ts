@@ -144,8 +144,7 @@ async function writePageRecursive(
   // Incremental skip: blocks not re-fetched because last_edited_time unchanged.
   // Leave the existing file on disk but still register a WriteResult for the index.
   if (page.blocks === null && !page.isDatabase) {
-    const relativePath =
-      linkMap.get(page.id) ?? linkMap.get(page.id.replace(/-/g, "")) ?? null;
+    const relativePath = linkMap.get(page.id) ?? linkMap.get(page.id.replace(/-/g, "")) ?? null;
     if (!relativePath) {
       return;
     }

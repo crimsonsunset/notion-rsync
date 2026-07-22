@@ -3,11 +3,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, jest } from "bun:test";
-import {
-  waitForSlot,
-  MIN_INTERVAL_MS,
-  resetRateLimiterState,
-} from "../rate-limiter.ts";
+import { waitForSlot, MIN_INTERVAL_MS, resetRateLimiterState } from "../rate-limiter.ts";
 
 describe("waitForSlot", () => {
   beforeEach(() => {

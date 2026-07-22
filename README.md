@@ -21,7 +21,7 @@ notion-rsync push --output ./docs
 - **Docs-as-code** - Keep your documentation in git, use your favorite editor, run CI/CD on it
 - **LLM-friendly** - Export Notion content for RAG pipelines and AI context
 - **Backup** - Simple, readable backups of your Notion workspace
-- **Fast** - Parallel fetching with concurrency control
+- **Fast** - Parallel fetching with concurrency control; repeat syncs skip unchanged pages
 - **Idempotent** - Safe to run repeatedly, only overwrites what changed
 
 ## Features
@@ -35,6 +35,8 @@ notion-rsync push --output ./docs
 - Gracefully renders unsupported blocks (AI blocks, etc.) as HTML
 - Dry-run mode for previewing changes
 - Cleans up deleted pages automatically
+- **Rate-limit pacing** - every Notion API call (pull and push) is automatically spaced to ~2.7 req/sec, staying under Notion's 3 req/sec ceiling without tuning
+- **Incremental pull** - on repeat syncs, pages whose Notion `last_edited_time` hasn't changed since the last run skip block-content fetches and local file rewrites (the tree crawl still runs to detect new, moved, or deleted pages)
 
 ## Installation
 
@@ -380,6 +382,8 @@ bun run format
 ## Roadmap
 
 - [x] Retry logic for rate limits
+- [x] Proactive rate-limit pacing (~2.7 req/sec, automatic)
+- [x] Incremental pull sync (skip unchanged pages on re-sync)
 - [x] Two-way sync — push local markdown back to Notion (`push`)
 - [x] Idempotent push — stamps `notion_id` into new files so re-push updates in place
 - [ ] Push: block-level diffing (currently clear-and-replace content)

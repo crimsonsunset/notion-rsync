@@ -419,9 +419,7 @@ export async function fetchAllBlocks(
   cachedNotionLastEdited?: Map<string, string>
 ): Promise<PageNode> {
   const skipFetch =
-    tree.isDatabase ||
-    tree.excluded ||
-    isIncrementallyUnchanged(tree, cachedNotionLastEdited);
+    tree.isDatabase || tree.excluded || isIncrementallyUnchanged(tree, cachedNotionLastEdited);
 
   const withBlocks = skipFetch ? tree : await fetchPageBlocks(client, tree);
 

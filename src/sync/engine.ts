@@ -105,7 +105,9 @@ export async function sync(options: SyncOptions): Promise<void> {
 
   // 4. Build cached Notion timestamps from prior index (used for incremental skip in Phase 3)
   const cachedNotionLastEdited = buildCachedNotionLastEditedMap(index);
-  log.debug(`Loaded ${cachedNotionLastEdited.size} cached notionLastEdited entries from prior index`);
+  log.debug(
+    `Loaded ${cachedNotionLastEdited.size} cached notionLastEdited entries from prior index`
+  );
 
   // 5. Fetch all blocks
   log.info("Fetching page content...");
