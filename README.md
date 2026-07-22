@@ -247,6 +247,7 @@ Each `sources[]` entry:
 | `maxDepth` | No | Max recursion depth for this source (default: `10`) |
 | `dateFilter` | No | Per-source date range on `last_edited_time` (`after` / `before`, ISO-8601) |
 | `includeTranscript` | No | Per-source override for meeting-notes transcript fetch (default: global `includeTranscript`, else `false`) |
+| `flattenRoot` | No | When `true`, write root children directly under the source output dir (skips an extra folder from the root page title). Use when `output` matches the root page slug (e.g. `output: "job-notes"` on a page titled "Job Notes") |
 
 Each source gets its own `.notion-rsync/index.json` under its output subdirectory.
 
