@@ -2,13 +2,7 @@
  * Notion API client wrapper
  */
 
-import {
-  Client,
-  isFullPage,
-  isFullBlock,
-  isFullDatabase,
-  collectPaginatedAPI,
-} from "@notionhq/client";
+import { Client, isFullPage, isFullBlock, isFullDatabase } from "@notionhq/client";
 import type {
   PageObjectResponse,
   BlockObjectResponse,
@@ -141,6 +135,41 @@ export async function withRetry<T>(fn: () => Promise<T>, maxRetries = retryAttem
   throw lastError;
 }
 
+/** Minimal shape of a Notion paginated list response. */
+interface PaginatedResult<Item> {
+  results: Item[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
+/**
+ * Paginate a Notion list endpoint with per-page rate-limit gating + retry.
+ *
+ * Replaces `withRetry(() => collectPaginatedAPI(fn, args))`: the SDK collector
+ * gated and retried only the first page, so its internal cursor requests
+ * bypassed the limiter and a page with many children could still burst past the
+ * 3 req/sec ceiling. Here every cursor page goes through `withRetry`, so each
+ * one passes through `waitForSlot` and is retried independently.
+ */
+export async function collectPaginatedGated<Args extends { start_cursor?: string }, Item>(
+  listFn: (args: Args) => Promise<PaginatedResult<Item>>,
+  firstPageArgs: Args
+): Promise<Item[]> {
+  const results: Item[] = [];
+  let startCursor: string | undefined;
+
+  do {
+    const pageArgs = (
+      startCursor ? { ...firstPageArgs, start_cursor: startCursor } : firstPageArgs
+    ) as Args;
+    const page = await withRetry(() => listFn(pageArgs));
+    results.push(...page.results);
+    startCursor = page.has_more && page.next_cursor ? page.next_cursor : undefined;
+  } while (startCursor);
+
+  return results;
+}
+
 /**
  * Fetch a page by ID
  */
@@ -167,11 +196,9 @@ export interface ChildItems {
 export async function fetchChildren(client: Client, blockId: string): Promise<ChildItems> {
   log.debug(`Fetching children of: ${blockId}`);
 
-  const blocks = await withRetry(() =>
-    collectPaginatedAPI(client.blocks.children.list, {
-      block_id: blockId,
-    })
-  );
+  const blocks = await collectPaginatedGated(client.blocks.children.list, {
+    block_id: blockId,
+  });
 
   const pages: NotionPage[] = [];
   const databaseIds: string[] = [];
@@ -198,11 +225,9 @@ export async function fetchBlocks(client: Client, blockId: string): Promise<Noti
 
   let blocks;
   try {
-    blocks = await withRetry(() =>
-      collectPaginatedAPI(client.blocks.children.list, {
-        block_id: blockId,
-      })
-    );
+    blocks = await collectPaginatedGated(client.blocks.children.list, {
+      block_id: blockId,
+    });
   } catch (err) {
     // Handle unsupported block types (e.g., ai_block)
     const message = err instanceof Error ? err.message : String(err);
@@ -241,11 +266,9 @@ async function fetchBlocksRecursive(
 ): Promise<NotionBlock[]> {
   let blocks;
   try {
-    blocks = await withRetry(() =>
-      collectPaginatedAPI(client.blocks.children.list, {
-        block_id: blockId,
-      })
-    );
+    blocks = await collectPaginatedGated(client.blocks.children.list, {
+      block_id: blockId,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (message.includes("is not supported")) {
@@ -318,11 +341,9 @@ export async function fetchDatabasePages(
 ): Promise<NotionPage[]> {
   log.debug(`Fetching database pages: ${databaseId}`);
 
-  const results = await withRetry(() =>
-    collectPaginatedAPI(client.databases.query, {
-      database_id: databaseId,
-    })
-  );
+  const results = await collectPaginatedGated(client.databases.query, {
+    database_id: databaseId,
+  });
 
   const pages: NotionPage[] = [];
   for (const result of results) {

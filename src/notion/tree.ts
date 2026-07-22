@@ -2,7 +2,7 @@
  * Page tree structure for representing Notion page hierarchy
  */
 
-import { Client, collectPaginatedAPI, isFullBlock } from "@notionhq/client";
+import { Client, isFullBlock } from "@notionhq/client";
 import {
   fetchPage,
   fetchChildren,
@@ -13,7 +13,7 @@ import {
   getPageTitle,
   getDatabaseTitle,
   getPageProperties,
-  withRetry,
+  collectPaginatedGated,
   type NotionBlock,
   type PropertyValue,
 } from "./client.ts";
@@ -279,11 +279,9 @@ async function findNestedDatabases(client: Client, blockId: string): Promise<str
 
   async function scanBlock(id: string): Promise<void> {
     try {
-      const blocks = await withRetry(() =>
-        collectPaginatedAPI(client.blocks.children.list, {
-          block_id: id,
-        })
-      );
+      const blocks = await collectPaginatedGated(client.blocks.children.list, {
+        block_id: id,
+      });
 
       for (const block of blocks) {
         if (!isFullBlock(block)) continue;
@@ -418,8 +416,14 @@ export async function fetchAllBlocks(
   tree: PageNode,
   cachedNotionLastEdited?: Map<string, string>
 ): Promise<PageNode> {
-  const skipFetch =
-    tree.isDatabase || tree.excluded || isIncrementallyUnchanged(tree, cachedNotionLastEdited);
+  const unchanged = isIncrementallyUnchanged(tree, cachedNotionLastEdited);
+  const skipFetch = tree.isDatabase || tree.excluded || unchanged;
+
+  if (unchanged) {
+    log.debug(
+      `[incremental] skip fetch: ${tree.title} (last_edited_time unchanged: ${tree.lastEditedTime})`
+    );
+  }
 
   const withBlocks = skipFetch ? tree : await fetchPageBlocks(client, tree);
 

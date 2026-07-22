@@ -149,6 +149,8 @@ async function writePageRecursive(
       return;
     }
 
+    log.debug(`[incremental] skip write: ${page.title} (${relativePath})`);
+
     const filePath = join(baseDir, relativePath);
     usedFilenames.add(filePath);
 
