@@ -80,6 +80,16 @@
 
 - [x] Render unsupported blocks as HTML with metadata (maintain relationships)
 
+## Meeting Notes Block Support (shipped Jul 2026)
+
+Notion AI meeting-notes blocks (`transcription` pre-2026-03-11, `meeting_notes` from 2026-03-11 on) were previously rendered as `<!-- Unknown block type: transcription -->` with no body content. Shipped in `feat/rate-limit-throttle-and-incremental-sync`.
+
+- [x] Fetch-layer pointer resolution for `summary_block_id`, `notes_block_id`, `transcript_block_id` (`client.ts`)
+- [x] Render title, in-progress status line, `## Summary`, `## Notes`, optional `## Transcript` (`blocks.ts`)
+- [x] `includeTranscript` config flag (global + per-source override, default `false`) (`schema.ts`, `load.ts`)
+- [x] Push-side skip for read-only meeting-notes sections (`parser.ts`)
+- [x] Unit tests: fetch enrichment, renderer fill states, transcript gating, push skip
+
 ---
 
 ## Stage 2: Two-Way Sync (Future)

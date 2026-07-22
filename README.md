@@ -37,6 +37,7 @@ notion-rsync push --output ./docs
 - Cleans up deleted pages automatically
 - **Rate-limit pacing** - every Notion API call (pull and push) is automatically spaced to ~2.7 req/sec, staying under Notion's 3 req/sec ceiling without tuning
 - **Incremental pull** - on repeat syncs, pages whose Notion `last_edited_time` hasn't changed since the last run skip block-content fetches and local file rewrites (the tree crawl still runs to detect new, moved, or deleted pages)
+- **Meeting notes** - Notion AI meeting-notes blocks (`transcription` / `meeting_notes`) render as real markdown (`## Summary`, `## Notes`, optional `## Transcript`) instead of empty placeholders
 
 ## Installation
 
@@ -231,6 +232,7 @@ Single-root `init` / `sync --output` still works; config-driven sync is an alter
 | `retry.attempts` | No | Max retry attempts on rate limits (default: `5`) |
 | `defaultExclude` | No | Glob selectors applied to every source's exclude set |
 | `defaultDateFilter` | No | Global date range on `last_edited_time`; intersects with per-source `dateFilter` |
+| `includeTranscript` | No | When `true`, fetch and render meeting-notes transcript sections (default: `false`) |
 | `sources` | Yes | Non-empty array of Notion roots to pull |
 
 Each `sources[]` entry:
@@ -244,6 +246,7 @@ Each `sources[]` entry:
 | `exclude` | No | Selectors for subtrees to drop |
 | `maxDepth` | No | Max recursion depth for this source (default: `10`) |
 | `dateFilter` | No | Per-source date range on `last_edited_time` (`after` / `before`, ISO-8601) |
+| `includeTranscript` | No | Per-source override for meeting-notes transcript fetch (default: global `includeTranscript`, else `false`) |
 
 Each source gets its own `.notion-rsync/index.json` under its output subdirectory.
 
@@ -267,6 +270,33 @@ Filter pages by `last_edited_time` in addition to ID/glob selectors. Set `defaul
 When both global and per-source bounds are set, the effective range is the intersection (later `after`, earlier `before`). Pages outside the range are excluded from sync; stale files are removed on the next run via the existing index diff.
 
 Date exclusion does not skip fetching a node's children — an old parent may have recently edited children that still sync. Dry-run shows the effective date range per source.
+
+### Meeting notes
+
+Notion AI meeting-notes blocks are metadata containers: the block itself holds a title, processing `status`, and pointer IDs to separate summary, notes, and transcript content. During pull, the sync follows those pointers and renders them as markdown sections.
+
+| Section | Default | Notes |
+|---------|---------|-------|
+| Title | Always | Rendered as `#` heading |
+| Status line | When not `notes_ready` | Italic line, e.g. `*Status: summary_in_progress*` |
+| `## Summary` | Always fetched | Omitted from output if empty |
+| `## Notes` | Always fetched | Omitted from output if empty |
+| `## Transcript` | Only when `includeTranscript: true` | Can be large; opt-in per global or per-source config |
+
+Both `transcription` (pre-2026-03-11 API) and `meeting_notes` (2026-03-11+) block types are supported. Meeting-notes content is read-only in the Notion API; on `push`, the rendered Summary/Notes/Transcript sections are skipped so round-trips do not error.
+
+```json
+{
+  "includeTranscript": false,
+  "sources": [
+    {
+      "id": "...",
+      "output": "meeting-notes",
+      "includeTranscript": true
+    }
+  ]
+}
+```
 
 ### Selectors
 
@@ -345,6 +375,7 @@ notion-rsync sync --config notion-rsync.config.json -n
 | Synced block | Resolved content |
 | Child page | Link |
 | Child database | Recursed |
+| Meeting notes (`transcription` / `meeting_notes`) | `#` title + `## Summary` / `## Notes` / `## Transcript?` |
 
 ## Supported Property Types
 

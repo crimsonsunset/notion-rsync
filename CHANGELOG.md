@@ -55,6 +55,14 @@ All notable changes to this project will be documented in this file.
   pages skip block-content API calls and local file rewrites. The tree crawl still
   runs every time to detect new, moved, or deleted pages.
 
+- **Meeting notes block support** - Notion AI meeting-notes blocks (`transcription`
+  and `meeting_notes`) now pull real content instead of emitting an unknown-block
+  placeholder. Summary and notes are always fetched and rendered as `## Summary` /
+  `## Notes` sections; transcript is opt-in via `includeTranscript` (global or
+  per-source, default `false`). In-progress meetings show a status line when
+  content is not yet `notes_ready`. Push skips the read-only rendered sections so
+  round-trips do not attempt to write back API read-only blocks.
+
 ### Notes
 
 - Content updates use clear-and-replace (no block-level diffing yet).
