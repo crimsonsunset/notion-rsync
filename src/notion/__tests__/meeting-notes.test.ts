@@ -4,10 +4,7 @@
 
 import { describe, it, expect, mock, beforeEach } from "bun:test";
 import type { Client } from "@notionhq/client";
-import type {
-  MeetingNotesBlockResponse,
-  NotionBlock,
-} from "../client.ts";
+import type { MeetingNotesBlockResponse, NotionBlock } from "../client.ts";
 
 const PAGE_ID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const MEETING_BLOCK_ID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -95,9 +92,7 @@ function meetingNotesBlock(
     object: "block",
     id: MEETING_BLOCK_ID,
     type,
-    ...(type === "transcription"
-      ? { transcription: payload }
-      : { meeting_notes: payload }),
+    ...(type === "transcription" ? { transcription: payload } : { meeting_notes: payload }),
     has_children: false,
     created_time: "2024-01-01T00:00:00.000Z",
     last_edited_time: "2024-01-01T00:00:00.000Z",
@@ -116,7 +111,22 @@ function seedPopulatedMeetingPage(
   listResponses.set(PAGE_ID, {
     results: [
       meetingNotesBlock(type, {
-        title: [{ type: "text", plain_text: "Dev Sync", text: { content: "Dev Sync", link: null }, annotations: { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: "default" }, href: null }],
+        title: [
+          {
+            type: "text",
+            plain_text: "Dev Sync",
+            text: { content: "Dev Sync", link: null },
+            annotations: {
+              bold: false,
+              italic: false,
+              strikethrough: false,
+              underline: false,
+              code: false,
+              color: "default",
+            },
+            href: null,
+          },
+        ],
         status: "notes_ready",
         children: {
           summary_block_id: SUMMARY_POINTER_ID,

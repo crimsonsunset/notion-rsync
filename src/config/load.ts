@@ -169,10 +169,7 @@ function intersectDateFilters(
 /**
  * Resolve effective includeTranscript (per-source override, else global default).
  */
-function resolveIncludeTranscript(
-  source?: boolean,
-  globalDefault?: boolean
-): boolean {
+function resolveIncludeTranscript(source?: boolean, globalDefault?: boolean): boolean {
   if (source !== undefined) {
     return source;
   }

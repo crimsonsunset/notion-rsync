@@ -146,8 +146,10 @@ describe("parseMarkdownBlocks", () => {
     ].join("\n");
     const blocks = parseMarkdownBlocks(md);
     expect(types(blocks)).toEqual(["heading_1", "heading_2", "paragraph"]);
-    expect((blocks[1]!["heading_2"] as { rich_text: Array<{ text: { content: string } }> }).rich_text[0]!
-      .text.content).toBe("Follow-up");
+    expect(
+      (blocks[1]!["heading_2"] as { rich_text: Array<{ text: { content: string } }> }).rich_text[0]!
+        .text.content
+    ).toBe("Follow-up");
     expect(
       (blocks[2]!["paragraph"] as { rich_text: Array<{ text: { content: string } }> }).rich_text[0]!
         .text.content

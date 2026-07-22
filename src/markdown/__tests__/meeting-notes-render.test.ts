@@ -4,10 +4,7 @@
 
 import { describe, it, expect } from "bun:test";
 import { blockToMarkdown, type NotionBlock } from "../blocks.ts";
-import type {
-  MeetingContent,
-  MeetingNotesBlockResponse,
-} from "../../notion/client.ts";
+import type { MeetingContent, MeetingNotesBlockResponse } from "../../notion/client.ts";
 
 const PAGE_ID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const MEETING_BLOCK_ID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -79,9 +76,7 @@ function meetingNotesBlock(
     object: "block",
     id: MEETING_BLOCK_ID,
     type,
-    ...(type === "transcription"
-      ? { transcription: payload }
-      : { meeting_notes: payload }),
+    ...(type === "transcription" ? { transcription: payload } : { meeting_notes: payload }),
     has_children: false,
     meetingContent,
     created_time: "2024-01-01T00:00:00.000Z",
@@ -168,5 +163,20 @@ describe("blockToMarkdown meeting-notes rendering", () => {
     const result = blockToMarkdown(block as NotionBlock);
 
     expect(result).not.toContain("## Transcript");
+  });
+
+  it("omits block title when it matches context pageTitle", () => {
+    const block = meetingNotesBlock("transcription", {
+      status: "notes_ready",
+      summary: [paragraphBlock("summary-1", "Summary content")],
+    });
+
+    const result = blockToMarkdown(block as NotionBlock, 0, {
+      databases: new Map(),
+      pageTitle: "Dev Sync",
+    });
+
+    expect(result).not.toContain("# Dev Sync");
+    expect(result).toContain("## Summary\n\nSummary content\n");
   });
 });

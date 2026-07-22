@@ -31,6 +31,46 @@ export interface DatabaseEntry {
 export interface RenderContext {
   /** Map of database ID -> entries (child pages with their properties) */
   databases: Map<string, DatabaseEntry[]>;
+  /** Resolved page title — suppresses duplicate meeting-notes heading when set */
+  pageTitle?: string;
+}
+
+/**
+ * Extract the meeting title from the first transcription/meeting_notes block.
+ */
+export function extractMeetingNotesTitle(blocks: NotionBlock[] | null | undefined): string | null {
+  if (!blocks?.length) {
+    return null;
+  }
+
+  for (const block of blocks) {
+    if (block.type !== "transcription" && block.type !== "meeting_notes") {
+      continue;
+    }
+
+    const meetingBlock = block as MeetingNotesBlockResponse;
+    const payload = meetingBlock.transcription ?? meetingBlock.meeting_notes;
+    if (!payload?.title?.length) {
+      continue;
+    }
+
+    const title = richTextToMarkdown(payload.title).trim();
+    if (title) {
+      return title;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Prefer a meeting-notes block title over the Notion page property title.
+ */
+export function resolvePageTitle(
+  pageTitle: string,
+  blocks: NotionBlock[] | null | undefined
+): string {
+  return extractMeetingNotesTitle(blocks) ?? pageTitle;
 }
 
 /**
@@ -509,8 +549,9 @@ function renderMeetingNotesBlock(
   const meetingContent = block.meetingContent;
   const parts: string[] = [];
 
-  if (payload?.title?.length) {
-    parts.push(`# ${richTextToMarkdown(payload.title)}\n`);
+  const blockTitle = payload?.title?.length ? richTextToMarkdown(payload.title).trim() : "";
+  if (blockTitle && blockTitle !== context?.pageTitle) {
+    parts.push(`# ${blockTitle}\n`);
   }
 
   const status = meetingContent?.status ?? payload?.status;

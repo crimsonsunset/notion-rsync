@@ -5,6 +5,7 @@
 import type { PageNode, PropertyValue } from "../notion/tree.ts";
 import {
   blocksToMarkdown,
+  resolvePageTitle,
   type NotionBlock,
   type RenderContext,
   type DatabaseEntry,
@@ -42,6 +43,7 @@ const GENERATED_HEADER = `<!--
  */
 export function pageToMarkdown(page: PageNode, options: ConvertOptions = {}): PageMarkdown {
   const opts = { ...defaultOptions, ...options };
+  const title = resolvePageTitle(page.title, page.blocks as NotionBlock[]);
 
   const parts: string[] = [];
 
@@ -50,16 +52,16 @@ export function pageToMarkdown(page: PageNode, options: ConvertOptions = {}): Pa
 
   // Frontmatter
   if (opts.includeFrontmatter) {
-    parts.push(generateFrontmatter(page));
+    parts.push(generateFrontmatter(page, title));
   }
 
   // Title
   if (opts.includeTitle) {
-    parts.push(`# ${page.title}\n`);
+    parts.push(`# ${title}\n`);
   }
 
   // Build render context with database entries from children
-  const context = buildRenderContext(page);
+  const context = buildRenderContext(page, title);
 
   // Content
   const content = blocksToMarkdown(page.blocks as NotionBlock[], context);
@@ -68,9 +70,9 @@ export function pageToMarkdown(page: PageNode, options: ConvertOptions = {}): Pa
   }
 
   return {
-    title: page.title,
+    title,
     content: parts.join("\n"),
-    filename: slugify(page.title) + ".md",
+    filename: slugify(title) + ".md",
   };
 }
 
@@ -78,7 +80,7 @@ export function pageToMarkdown(page: PageNode, options: ConvertOptions = {}): Pa
  * Build render context from page children
  * Maps database IDs to their entries (child pages)
  */
-function buildRenderContext(page: PageNode): RenderContext {
+function buildRenderContext(page: PageNode, pageTitle: string): RenderContext {
   const databases = new Map<string, DatabaseEntry[]>();
 
   for (const child of page.children) {
@@ -96,17 +98,17 @@ function buildRenderContext(page: PageNode): RenderContext {
     }
   }
 
-  return { databases };
+  return { databases, pageTitle };
 }
 
 /**
  * Generate YAML frontmatter
  */
-function generateFrontmatter(page: PageNode): string {
+function generateFrontmatter(page: PageNode, title: string): string {
   const lines = [
     "---",
     `notion_id: ${page.id}`,
-    `title: "${escapeYamlString(page.title)}"`,
+    `title: "${escapeYamlString(title)}"`,
     `last_edited: ${page.lastEditedTime}`,
   ];
 

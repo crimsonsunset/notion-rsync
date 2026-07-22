@@ -17,6 +17,7 @@ import {
   type NotionBlock,
   type PropertyValue,
 } from "./client.ts";
+import { resolvePageTitle } from "../markdown/blocks.ts";
 import { log } from "../utils/logger.ts";
 import { normalizeNotionId } from "../config/schema.ts";
 import type { EffectiveSelectors } from "../config/load.ts";
@@ -384,10 +385,12 @@ export async function buildPageTree(
 export async function fetchPageBlocks(client: Client, node: PageNode): Promise<PageNode> {
   log.debug(`Fetching blocks for: ${node.title}`);
   const blocks = await fetchBlocks(client, node.id);
+  const title = resolvePageTitle(node.title, blocks);
 
   return {
     ...node,
     blocks,
+    title,
   };
 }
 
