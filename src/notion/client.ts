@@ -15,6 +15,7 @@ import type {
   DatabaseObjectResponse,
 } from "@notionhq/client/build/src/api-endpoints";
 import { log } from "../utils/logger.ts";
+import { waitForSlot } from "./rate-limiter.ts";
 
 export type NotionPage = PageObjectResponse;
 export type NotionBlock = BlockObjectResponse | UnsupportedBlock;
@@ -86,6 +87,7 @@ export async function withRetry<T>(fn: () => Promise<T>, maxRetries = retryAttem
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    await waitForSlot();
     try {
       return await fn();
     } catch (err: unknown) {
