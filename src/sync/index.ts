@@ -11,13 +11,20 @@ export const INDEX_FILE = "index.json";
 export interface PageState {
   path: string;
   title: string;
+  /** Wall-clock time when this page was last synced. */
   lastEdited: string;
+  /** Notion's last_edited_time, cached for incremental block-fetch skip. */
+  notionLastEdited?: string;
+  /** includeTranscript setting the file was rendered with (absent = false). */
+  includeTranscript?: boolean;
 }
 
 export interface SyncIndex {
   version: string;
   rootPageId: string;
   lastSync: string | null;
+  /** flattenRoot layout the recorded paths were written with (absent = false). */
+  flattenRoot?: boolean;
   pages: Record<string, PageState>;
 }
 

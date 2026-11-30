@@ -2,7 +2,7 @@
  * Page tree structure for representing Notion page hierarchy
  */
 
-import { Client, collectPaginatedAPI, isFullBlock } from "@notionhq/client";
+import { Client, isFullBlock } from "@notionhq/client";
 import {
   fetchPage,
   fetchChildren,
@@ -13,10 +13,11 @@ import {
   getPageTitle,
   getDatabaseTitle,
   getPageProperties,
-  withRetry,
+  collectPaginatedGated,
   type NotionBlock,
   type PropertyValue,
 } from "./client.ts";
+import { resolvePageTitle } from "../markdown/blocks.ts";
 import { log } from "../utils/logger.ts";
 import { normalizeNotionId } from "../config/schema.ts";
 import type { EffectiveSelectors } from "../config/load.ts";
@@ -279,11 +280,9 @@ async function findNestedDatabases(client: Client, blockId: string): Promise<str
 
   async function scanBlock(id: string): Promise<void> {
     try {
-      const blocks = await withRetry(() =>
-        collectPaginatedAPI(client.blocks.children.list, {
-          block_id: id,
-        })
-      );
+      const blocks = await collectPaginatedGated(client.blocks.children.list, {
+        block_id: id,
+      });
 
       for (const block of blocks) {
         if (!isFullBlock(block)) continue;
@@ -386,22 +385,64 @@ export async function buildPageTree(
 export async function fetchPageBlocks(client: Client, node: PageNode): Promise<PageNode> {
   log.debug(`Fetching blocks for: ${node.title}`);
   const blocks = await fetchBlocks(client, node.id);
+  const title = resolvePageTitle(node.title, blocks);
 
   return {
     ...node,
     blocks,
+    title,
   };
 }
 
+/** Prior-sync state used to skip a page's block fetch. */
+export interface CachedPageState {
+  /** Notion last_edited_time recorded at the last write. */
+  lastEdited: string;
+  /** Title the last write used (may be block-derived), so the path stays stable. */
+  title: string;
+}
+
 /**
- * Fetch blocks for all pages in the tree (parallel)
+ * Return the cached state when a node's Notion last_edited_time matches the prior sync index.
  */
-export async function fetchAllBlocks(client: Client, tree: PageNode): Promise<PageNode> {
-  // Skip database nodes (no content) and excluded nodes (never written, so fetching wastes a call)
-  const withBlocks = tree.isDatabase || tree.excluded ? tree : await fetchPageBlocks(client, tree);
+function findUnchangedCache(
+  node: PageNode,
+  cache?: Map<string, CachedPageState>
+): CachedPageState | undefined {
+  const cached = cache?.get(node.id);
+  return cached !== undefined && node.lastEditedTime === cached.lastEdited ? cached : undefined;
+}
+
+/**
+ * Fetch blocks for all pages in the tree (parallel).
+ * Skips block fetch for database/excluded nodes and pages whose last_edited_time
+ * matches the cached value from the prior sync index. Skipped pages take the
+ * cached title so their output path matches the last written file.
+ */
+export async function fetchAllBlocks(
+  client: Client,
+  tree: PageNode,
+  cache?: Map<string, CachedPageState>
+): Promise<PageNode> {
+  const unchanged = tree.isDatabase || tree.excluded ? undefined : findUnchangedCache(tree, cache);
+
+  if (unchanged) {
+    log.debug(
+      `[incremental] skip fetch: ${tree.title} (last_edited_time unchanged: ${tree.lastEditedTime})`
+    );
+  }
+
+  let withBlocks: PageNode;
+  if (tree.isDatabase || tree.excluded) {
+    withBlocks = tree;
+  } else if (unchanged) {
+    withBlocks = { ...tree, title: unchanged.title };
+  } else {
+    withBlocks = await fetchPageBlocks(client, tree);
+  }
 
   // Fetch children's blocks in parallel
-  const childPromises = withBlocks.children.map((child) => fetchAllBlocks(client, child));
+  const childPromises = withBlocks.children.map((child) => fetchAllBlocks(client, child, cache));
   const childrenWithBlocks = await runWithConcurrency(childPromises, treeConcurrency);
 
   return {

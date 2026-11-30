@@ -80,6 +80,16 @@
 
 - [x] Render unsupported blocks as HTML with metadata (maintain relationships)
 
+## Meeting Notes Block Support (shipped Jul 2026)
+
+Notion AI meeting-notes blocks (`transcription` pre-2026-03-11, `meeting_notes` from 2026-03-11 on) were previously rendered as `<!-- Unknown block type: transcription -->` with no body content. Shipped in `feat/rate-limit-throttle-and-incremental-sync`.
+
+- [x] Fetch-layer pointer resolution for `summary_block_id`, `notes_block_id`, `transcript_block_id` (`client.ts`)
+- [x] Render title, in-progress status line, `## Summary`, `## Notes`, optional `## Transcript` (`blocks.ts`)
+- [x] `includeTranscript` config flag (global + per-source override, default `false`) (`schema.ts`, `load.ts`)
+- [x] Push-side skip for read-only meeting-notes sections (`parser.ts`)
+- [x] Unit tests: fetch enrichment, renderer fill states, transcript gating, push skip
+
 ---
 
 ## Stage 2: Two-Way Sync (Future)
@@ -205,7 +215,7 @@ See [PLAN-STAGE-2.md](./PLAN-STAGE-2.md) for full details.
 
 13. **Databases in column layouts** - Databases embedded inside column blocks (or other container blocks like toggles) aren't returned by `fetchChildren()`. Need to recursively scan all blocks with `has_children` to find `child_database` blocks nested anywhere in the page structure.
 
-14. **Rate limiting is real** - Notion API returns 429 errors with parallel requests. Reduce concurrency (5 → 2) and add retry with exponential backoff. The `Retry-After` header indicates how long to wait.
+14. **Rate limiting is real** - Notion API returns 429 errors with parallel requests. Reduce concurrency (5 → 2) and add retry with exponential backoff. The `Retry-After` header indicates how long to wait. **Resolved (Jul 2026):** proactive interval gate (~2.7 req/sec) wired into `withRetry` for all pull/push API calls, plus incremental pull skip (`notionLastEdited` in the sync index) so repeat syncs avoid re-fetching and re-writing unchanged pages. See `docs/rate-limit-throttle-and-incremental-sync-plan.md`.
 
 15. **Inline databases need context** - When rendering `child_database` blocks, the block renderer doesn't have access to the database's entries. Solution: build a `RenderContext` from the page's children that maps database IDs to their entries, then pass it through the rendering pipeline. This allows inline databases to render as tables showing page titles and properties.
 

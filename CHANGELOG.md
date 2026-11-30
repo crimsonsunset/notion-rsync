@@ -46,6 +46,23 @@ All notable changes to this project will be documented in this file.
   via npm **Trusted Publishing (OIDC)** — no `NPM_TOKEN` secret — with automatic
   provenance.
 
+- **Rate-limit pacing** - Proactive interval gate (~2.7 req/sec, 370ms minimum
+  between calls) in front of every Notion API request via `withRetry` (pull and
+  push). Self-throttles before hitting 429s; hardcoded with no new config field.
+
+- **Incremental pull sync** - Caches each page's Notion `last_edited_time` in
+  `.notion-rsync/index.json` as `notionLastEdited`. On repeat syncs, unchanged
+  pages skip block-content API calls and local file rewrites. The tree crawl still
+  runs every time to detect new, moved, or deleted pages.
+
+- **Meeting notes block support** - Notion AI meeting-notes blocks (`transcription`
+  and `meeting_notes`) now pull real content instead of emitting an unknown-block
+  placeholder. Summary and notes are always fetched and rendered as `## Summary` /
+  `## Notes` sections; transcript is opt-in via `includeTranscript` (global or
+  per-source, default `false`). In-progress meetings show a status line when
+  content is not yet `notes_ready`. Push skips the read-only rendered sections so
+  round-trips do not attempt to write back API read-only blocks.
+
 ### Notes
 
 - Content updates use clear-and-replace (no block-level diffing yet).

@@ -20,6 +20,7 @@ import {
   withRetry,
   type NotionBlock,
 } from "../notion/client.ts";
+import { resolvePageTitle } from "../markdown/blocks.ts";
 import { pageToMarkdown, slugify } from "../markdown/page.ts";
 import { log } from "../utils/logger.ts";
 import { loadIndex, writeIndex, type SyncIndex } from "./index.ts";
@@ -54,15 +55,15 @@ export async function partialSync(options: PartialSyncOptions): Promise<void> {
 
       // Fetch page metadata
       const page = await withRetry(() => fetchPage(client, pageId));
-      const title = getPageTitle(page);
       const properties = getPageProperties(page);
       const lastEditedTime =
         "last_edited_time" in page ? (page.last_edited_time as string) : new Date().toISOString();
 
-      log.info(`  Found: ${title}`);
-
       // Fetch blocks
       const blocks = await withRetry(() => fetchBlocks(client, pageId));
+      const title = resolvePageTitle(getPageTitle(page), blocks);
+
+      log.info(`  Found: ${title}`);
 
       // Build minimal PageNode
       const node: PageNode = {

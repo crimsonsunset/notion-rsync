@@ -38,6 +38,14 @@ const MAX_CHILDREN_PER_APPEND = 100;
  */
 const INLINE_CHILDREN_TYPES = new Set(["table", "column_list", "column"]);
 
+/** Block types `clearBlocks` leaves in place. */
+const PRESERVED_ON_CLEAR = new Set([
+  "child_page",
+  "child_database",
+  "meeting_notes",
+  "transcription",
+]);
+
 function titleProperty(title: string): { title: { title: Array<{ text: { content: string } }> } } {
   return { title: { title: [{ text: { content: title } }] } };
 }
@@ -72,10 +80,10 @@ export function createNotionWriter(client: Client): NotionWriter {
     async clearBlocks(pageId: string): Promise<void> {
       const existing = await withRetry(() => client.blocks.children.list({ block_id: pageId }));
       for (const block of existing.results) {
-        // Never delete subpages/subdatabases — that would archive the child
-        // pages we're trying to sync. Only clear content blocks.
+        // Never delete subpages/subdatabases (would archive synced children) or
+        // meeting-notes blocks (read-only in the API, can't be recreated).
         const type = "type" in block ? (block as { type: string }).type : "";
-        if (type === "child_page" || type === "child_database") continue;
+        if (PRESERVED_ON_CLEAR.has(type)) continue;
         await withRetry(() => client.blocks.delete({ block_id: block.id }));
       }
     },

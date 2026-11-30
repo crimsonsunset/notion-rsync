@@ -9,9 +9,11 @@
  * Block types supported: headings (1-3), paragraphs, bulleted/numbered lists,
  * to-do items (with nesting), code blocks, blockquotes, dividers, tables,
  * images, and toggles (<details>). Unsupported HTML (e.g. notion-unsupported
- * placeholders) is skipped so it round-trips without crashing.
+ * placeholders) and the read-only meeting-notes span between the renderer's
+ * start/end markers are skipped so they round-trip without crashing.
  */
 
+import { MEETING_NOTES_END, MEETING_NOTES_START } from "./blocks.ts";
 import { parseInline, type RichTextRequest } from "./inline.ts";
 
 /**
@@ -171,6 +173,17 @@ function isBlockBoundary(line: string): boolean {
 }
 
 /**
+ * Return the index just past the generated meeting-notes span that opens at
+ * `start`, or `start + 1` (skip only the marker) when no end marker follows.
+ */
+function skipMeetingNotesBlock(lines: string[], start: number): number {
+  for (let i = start + 1; i < lines.length; i++) {
+    if (lines[i]!.trim() === MEETING_NOTES_END) return i + 1;
+  }
+  return start + 1;
+}
+
+/**
  * Parse a markdown document body into Notion block requests.
  */
 export function parseMarkdownBlocks(markdown: string): BlockRequest[] {
@@ -188,6 +201,11 @@ function parseBlocks(lines: string[]): BlockRequest[] {
 
     if (trimmed === "") {
       i++;
+      continue;
+    }
+
+    if (trimmed === MEETING_NOTES_START) {
+      i = skipMeetingNotesBlock(lines, i);
       continue;
     }
 
@@ -231,12 +249,14 @@ function parseBlocks(lines: string[]): BlockRequest[] {
     // Heading.
     const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
     if (heading) {
-      const level = Math.min(heading[1]!.length, 3);
-      const type = `heading_${level}`;
+      const level = heading[1]!.length;
+      const title = heading[2]!.trim();
+      const notionLevel = Math.min(level, 3);
+      const type = `heading_${notionLevel}`;
       blocks.push({
         object: "block",
         type,
-        [type]: { rich_text: parseInline(heading[2]!.trim()) },
+        [type]: { rich_text: parseInline(title) },
       });
       i++;
       continue;

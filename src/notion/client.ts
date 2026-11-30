@@ -2,23 +2,64 @@
  * Notion API client wrapper
  */
 
-import {
-  Client,
-  isFullPage,
-  isFullBlock,
-  isFullDatabase,
-  collectPaginatedAPI,
-} from "@notionhq/client";
+import { Client, isFullPage, isFullBlock, isFullDatabase } from "@notionhq/client";
 import type {
   PageObjectResponse,
   BlockObjectResponse,
   DatabaseObjectResponse,
+  RichTextItemResponse,
 } from "@notionhq/client/build/src/api-endpoints";
 import { log } from "../utils/logger.ts";
+import { waitForSlot } from "./rate-limiter.ts";
 
 export type NotionPage = PageObjectResponse;
-export type NotionBlock = BlockObjectResponse | UnsupportedBlock;
+export type NotionBlock = BlockObjectResponse | UnsupportedBlock | MeetingNotesBlockResponse;
 export type NotionDatabase = DatabaseObjectResponse;
+
+/** Payload for Notion AI meeting-notes blocks (transcription / meeting_notes). */
+export interface MeetingNotesPayload {
+  title: RichTextItemResponse[];
+  status:
+    | "transcription_not_started"
+    | "transcription_paused"
+    | "transcription_in_progress"
+    | "transcription_failed"
+    | "summary_in_progress"
+    | "notes_ready";
+  children: {
+    summary_block_id?: string;
+    notes_block_id?: string;
+    transcript_block_id?: string;
+  };
+  calendar_event?: { start_time: string; end_time: string; attendees?: string[] };
+  recording?: { start_time: string; end_time: string };
+}
+
+/** Fetched summary/notes content attached at fetch time. */
+export interface MeetingContent {
+  status: MeetingNotesPayload["status"];
+  summary?: NotionBlock[];
+  notes?: NotionBlock[];
+  transcript?: NotionBlock[];
+}
+
+/** Local type for read-only meeting-notes blocks (not yet in SDK union). */
+export interface MeetingNotesBlockResponse {
+  object: "block";
+  id: string;
+  type: "transcription" | "meeting_notes";
+  transcription?: MeetingNotesPayload;
+  meeting_notes?: MeetingNotesPayload;
+  has_children: false;
+  meetingContent?: MeetingContent;
+  created_time: string;
+  last_edited_time: string;
+  created_by: { id: string; object: "user" };
+  last_edited_by: { id: string; object: "user" };
+  archived: boolean;
+  in_trash: boolean;
+  parent: BlockObjectResponse["parent"];
+}
 
 /** Placeholder for blocks that can't be fetched via API */
 export interface UnsupportedBlock {
@@ -50,6 +91,7 @@ function createUnsupportedBlock(blockId: string, message: string): UnsupportedBl
 export const DEFAULT_RETRY_ATTEMPTS = 5;
 
 let retryAttempts = DEFAULT_RETRY_ATTEMPTS;
+let includeTranscript = false;
 
 /**
  * Set the max retry count for rate-limited Notion API calls (config-driven runs).
@@ -63,6 +105,20 @@ export function setRetryAttempts(attempts: number): void {
  */
 export function resetRetryAttempts(): void {
   retryAttempts = DEFAULT_RETRY_ATTEMPTS;
+}
+
+/**
+ * Set whether meeting-notes transcript pointer content is fetched (config-driven runs).
+ */
+export function setIncludeTranscript(value: boolean): void {
+  includeTranscript = value;
+}
+
+/**
+ * Reset transcript fetch to the built-in default (off).
+ */
+export function resetIncludeTranscript(): void {
+  includeTranscript = false;
 }
 
 export interface NotionClientOptions {
@@ -86,6 +142,7 @@ export async function withRetry<T>(fn: () => Promise<T>, maxRetries = retryAttem
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    await waitForSlot();
     try {
       return await fn();
     } catch (err: unknown) {
@@ -139,6 +196,41 @@ export async function withRetry<T>(fn: () => Promise<T>, maxRetries = retryAttem
   throw lastError;
 }
 
+/** Minimal shape of a Notion paginated list response. */
+interface PaginatedResult<Item> {
+  results: Item[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
+/**
+ * Paginate a Notion list endpoint with per-page rate-limit gating + retry.
+ *
+ * Replaces `withRetry(() => collectPaginatedAPI(fn, args))`: the SDK collector
+ * gated and retried only the first page, so its internal cursor requests
+ * bypassed the limiter and a page with many children could still burst past the
+ * 3 req/sec ceiling. Here every cursor page goes through `withRetry`, so each
+ * one passes through `waitForSlot` and is retried independently.
+ */
+export async function collectPaginatedGated<Args extends { start_cursor?: string }, Item>(
+  listFn: (args: Args) => Promise<PaginatedResult<Item>>,
+  firstPageArgs: Args
+): Promise<Item[]> {
+  const results: Item[] = [];
+  let startCursor: string | undefined;
+
+  do {
+    const pageArgs = (
+      startCursor ? { ...firstPageArgs, start_cursor: startCursor } : firstPageArgs
+    ) as Args;
+    const page = await withRetry(() => listFn(pageArgs));
+    results.push(...page.results);
+    startCursor = page.has_more && page.next_cursor ? page.next_cursor : undefined;
+  } while (startCursor);
+
+  return results;
+}
+
 /**
  * Fetch a page by ID
  */
@@ -165,11 +257,9 @@ export interface ChildItems {
 export async function fetchChildren(client: Client, blockId: string): Promise<ChildItems> {
   log.debug(`Fetching children of: ${blockId}`);
 
-  const blocks = await withRetry(() =>
-    collectPaginatedAPI(client.blocks.children.list, {
-      block_id: blockId,
-    })
-  );
+  const blocks = await collectPaginatedGated(client.blocks.children.list, {
+    block_id: blockId,
+  });
 
   const pages: NotionPage[] = [];
   const databaseIds: string[] = [];
@@ -189,6 +279,66 @@ export async function fetchChildren(client: Client, blockId: string): Promise<Ch
 }
 
 /**
+ * Whether a block is a Notion AI meeting-notes container (either API type name).
+ */
+function isMeetingNotesBlock(block: NotionBlock): block is MeetingNotesBlockResponse {
+  return block.type === "transcription" || block.type === "meeting_notes";
+}
+
+/**
+ * Read the meeting-notes payload regardless of pre/post 2026-03-11 type key.
+ */
+function getMeetingNotesPayload(block: MeetingNotesBlockResponse): MeetingNotesPayload | undefined {
+  return block.transcription ?? block.meeting_notes;
+}
+
+/**
+ * Fetch summary and notes pointer content for a meeting-notes block.
+ */
+async function enrichMeetingNotesBlock(
+  client: Client,
+  block: MeetingNotesBlockResponse
+): Promise<void> {
+  const payload = getMeetingNotesPayload(block);
+  if (!payload) {
+    return;
+  }
+
+  const meetingContent: MeetingContent = {
+    status: payload.status,
+  };
+
+  const { summary_block_id, notes_block_id } = payload.children ?? {};
+
+  if (summary_block_id) {
+    meetingContent.summary = await fetchBlocksRecursive(
+      client,
+      summary_block_id,
+      "meeting_notes_summary"
+    );
+  }
+
+  if (notes_block_id) {
+    meetingContent.notes = await fetchBlocksRecursive(
+      client,
+      notes_block_id,
+      "meeting_notes_notes"
+    );
+  }
+
+  const { transcript_block_id } = payload.children ?? {};
+  if (includeTranscript && transcript_block_id) {
+    meetingContent.transcript = await fetchBlocksRecursive(
+      client,
+      transcript_block_id,
+      "meeting_notes_transcript"
+    );
+  }
+
+  block.meetingContent = meetingContent;
+}
+
+/**
  * Fetch all blocks of a page (the actual content)
  */
 export async function fetchBlocks(client: Client, blockId: string): Promise<NotionBlock[]> {
@@ -196,11 +346,9 @@ export async function fetchBlocks(client: Client, blockId: string): Promise<Noti
 
   let blocks;
   try {
-    blocks = await withRetry(() =>
-      collectPaginatedAPI(client.blocks.children.list, {
-        block_id: blockId,
-      })
-    );
+    blocks = await collectPaginatedGated(client.blocks.children.list, {
+      block_id: blockId,
+    });
   } catch (err) {
     // Handle unsupported block types (e.g., ai_block)
     const message = err instanceof Error ? err.message : String(err);
@@ -216,13 +364,19 @@ export async function fetchBlocks(client: Client, blockId: string): Promise<Noti
 
   for (const block of blocks) {
     if (!isFullBlock(block)) continue;
-    fullBlocks.push(block);
+    const notionBlock = block as NotionBlock;
+    fullBlocks.push(notionBlock);
+
+    if (isMeetingNotesBlock(notionBlock)) {
+      await enrichMeetingNotesBlock(client, notionBlock);
+      continue;
+    }
 
     // Recursively fetch children if the block has them
     if (block.has_children) {
       const blockType = "type" in block ? block.type : "unknown";
       const children = await fetchBlocksRecursive(client, block.id, blockType);
-      (block as NotionBlock & { children?: NotionBlock[] }).children = children;
+      (notionBlock as NotionBlock & { children?: NotionBlock[] }).children = children;
     }
   }
 
@@ -239,11 +393,9 @@ async function fetchBlocksRecursive(
 ): Promise<NotionBlock[]> {
   let blocks;
   try {
-    blocks = await withRetry(() =>
-      collectPaginatedAPI(client.blocks.children.list, {
-        block_id: blockId,
-      })
-    );
+    blocks = await collectPaginatedGated(client.blocks.children.list, {
+      block_id: blockId,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (message.includes("is not supported")) {
@@ -259,12 +411,18 @@ async function fetchBlocksRecursive(
 
   for (const block of blocks) {
     if (!isFullBlock(block)) continue;
-    fullBlocks.push(block);
+    const notionBlock = block as NotionBlock;
+    fullBlocks.push(notionBlock);
+
+    if (isMeetingNotesBlock(notionBlock)) {
+      await enrichMeetingNotesBlock(client, notionBlock);
+      continue;
+    }
 
     if (block.has_children) {
       const blockType = "type" in block ? block.type : "unknown";
       const children = await fetchBlocksRecursive(client, block.id, blockType);
-      (block as NotionBlock & { children?: NotionBlock[] }).children = children;
+      (notionBlock as NotionBlock & { children?: NotionBlock[] }).children = children;
     }
   }
 
@@ -316,11 +474,9 @@ export async function fetchDatabasePages(
 ): Promise<NotionPage[]> {
   log.debug(`Fetching database pages: ${databaseId}`);
 
-  const results = await withRetry(() =>
-    collectPaginatedAPI(client.databases.query, {
-      database_id: databaseId,
-    })
-  );
+  const results = await collectPaginatedGated(client.databases.query, {
+    database_id: databaseId,
+  });
 
   const pages: NotionPage[] = [];
   for (const result of results) {
