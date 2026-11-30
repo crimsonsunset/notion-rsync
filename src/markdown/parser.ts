@@ -9,10 +9,11 @@
  * Block types supported: headings (1-3), paragraphs, bulleted/numbered lists,
  * to-do items (with nesting), code blocks, blockquotes, dividers, tables,
  * images, and toggles (<details>). Unsupported HTML (e.g. notion-unsupported
- * placeholders) and read-only meeting-notes sections (Summary, Notes,
- * Transcript) are skipped so they round-trip without crashing.
+ * placeholders) and the read-only meeting-notes span between the renderer's
+ * start/end markers are skipped so they round-trip without crashing.
  */
 
+import { MEETING_NOTES_END, MEETING_NOTES_START } from "./blocks.ts";
 import { parseInline, type RichTextRequest } from "./inline.ts";
 
 /**
@@ -120,9 +121,6 @@ const VALID_LANGUAGES = new Set([
   "java/c/c++/c#",
 ]);
 
-/** Read-only meeting-notes sections emitted by the pull renderer. */
-const MEETING_NOTES_SECTIONS = new Set(["Summary", "Notes", "Transcript"]);
-
 function normalizeLanguage(lang: string): string {
   const lower = lang.trim().toLowerCase();
   if (!lower) return "plain text";
@@ -175,29 +173,14 @@ function isBlockBoundary(line: string): boolean {
 }
 
 /**
- * Skip read-only meeting-notes sections (Summary, Notes, Transcript) and their bodies.
+ * Return the index just past the generated meeting-notes span that opens at
+ * `start`, or `start + 1` (skip only the marker) when no end marker follows.
  */
-function skipMeetingNotesSections(lines: string[], start: number): number {
-  let i = start;
-
-  while (i < lines.length) {
-    const trimmed = lines[i]!.trim();
-    const match = /^##\s+(Summary|Notes|Transcript)\s*$/.exec(trimmed);
-    if (!match) {
-      break;
-    }
-
-    i++;
-    while (i < lines.length) {
-      const line = lines[i]!.trim();
-      if (line.startsWith("## ") || (line.startsWith("# ") && !line.startsWith("##"))) {
-        break;
-      }
-      i++;
-    }
+function skipMeetingNotesBlock(lines: string[], start: number): number {
+  for (let i = start + 1; i < lines.length; i++) {
+    if (lines[i]!.trim() === MEETING_NOTES_END) return i + 1;
   }
-
-  return i;
+  return start + 1;
 }
 
 /**
@@ -218,6 +201,11 @@ function parseBlocks(lines: string[]): BlockRequest[] {
 
     if (trimmed === "") {
       i++;
+      continue;
+    }
+
+    if (trimmed === MEETING_NOTES_START) {
+      i = skipMeetingNotesBlock(lines, i);
       continue;
     }
 
@@ -263,11 +251,6 @@ function parseBlocks(lines: string[]): BlockRequest[] {
     if (heading) {
       const level = heading[1]!.length;
       const title = heading[2]!.trim();
-      if (level === 2 && MEETING_NOTES_SECTIONS.has(title)) {
-        i = skipMeetingNotesSections(lines, i);
-        continue;
-      }
-
       const notionLevel = Math.min(level, 3);
       const type = `heading_${notionLevel}`;
       blocks.push({

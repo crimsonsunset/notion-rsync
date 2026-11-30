@@ -155,9 +155,9 @@ describe("fetchAllBlocks incremental skip", () => {
       blocks: null,
     };
 
-    const cached = new Map<string, string>([
-      [unchangedId, unchangedTime],
-      [changedId, "2026-01-01T00:00:00.000Z"],
+    const cached = new Map([
+      [unchangedId, { lastEdited: unchangedTime, title: "Block-Derived Root" }],
+      [changedId, { lastEdited: "2026-01-01T00:00:00.000Z", title: "Changed Child" }],
     ]);
 
     const result = await fetchAllBlocks(fakeClient, tree, cached);
@@ -165,6 +165,7 @@ describe("fetchAllBlocks incremental skip", () => {
     expect(fetchBlocksMock).toHaveBeenCalledTimes(1);
     expect(fetchBlocksMock).toHaveBeenCalledWith(fakeClient, changedId);
     expect(result.blocks).toBeNull();
+    expect(result.title).toBe("Block-Derived Root");
     expect(result.children[0]?.blocks).toEqual([]);
     expect(result.children[0]?.lastEditedTime).toBe(changedTime);
   });

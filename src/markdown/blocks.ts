@@ -538,8 +538,13 @@ function getMeetingNotesPayload(block: MeetingNotesBlockResponse): MeetingNotesP
   return block.transcription ?? block.meeting_notes;
 }
 
+/** Wraps generated meeting-notes output so push can skip exactly that span. */
+export const MEETING_NOTES_START = "<!-- notion-rsync:meeting-notes:start -->";
+export const MEETING_NOTES_END = "<!-- notion-rsync:meeting-notes:end -->";
+
 /**
- * Render a meeting-notes / transcription block as markdown sections.
+ * Render a meeting-notes / transcription block as markdown sections, wrapped in
+ * start/end markers so `push` skips the read-only content and nothing else.
  */
 function renderMeetingNotesBlock(
   block: MeetingNotesBlockResponse,
@@ -574,7 +579,8 @@ function renderMeetingNotesBlock(
     parts.push(`## Transcript\n\n${transcriptMd}`);
   }
 
-  return parts.length > 0 ? parts.join("\n") : "";
+  if (parts.length === 0) return "";
+  return `${MEETING_NOTES_START}\n\n${parts.join("\n")}\n${MEETING_NOTES_END}\n`;
 }
 
 /**

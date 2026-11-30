@@ -2,7 +2,7 @@
  * Tests for proactive Notion API rate-limit pacing.
  */
 
-import { describe, it, expect, beforeEach, afterEach, jest } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach, jest, spyOn } from "bun:test";
 import { waitForSlot, MIN_INTERVAL_MS, resetRateLimiterState } from "../rate-limiter.ts";
 
 describe("waitForSlot", () => {
@@ -53,6 +53,27 @@ describe("waitForSlot", () => {
 
     // With the old shared-timestamp read, both resolved in the same slot (delta 0).
     expect(times).toHaveLength(2);
+    expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(MIN_INTERVAL_MS);
+  });
+
+  it("re-spaces waiters whose timers fire together after an event-loop stall", async () => {
+    await waitForSlot();
+
+    const times: number[] = [];
+    const a = waitForSlot().then(() => times.push(Date.now()));
+    const b = waitForSlot().then(() => times.push(Date.now()));
+
+    const stalledAt = Date.now() + MIN_INTERVAL_MS * 3;
+    const nowSpy = spyOn(Date, "now").mockReturnValue(stalledAt);
+    jest.advanceTimersByTime(MIN_INTERVAL_MS * 2);
+    await a;
+    for (let tick = 0; tick < 5; tick++) await Promise.resolve();
+    expect(times).toHaveLength(1);
+
+    nowSpy.mockReturnValue(stalledAt + MIN_INTERVAL_MS);
+    jest.advanceTimersByTime(MIN_INTERVAL_MS);
+    await b;
+    nowSpy.mockRestore();
     expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(MIN_INTERVAL_MS);
   });
 });

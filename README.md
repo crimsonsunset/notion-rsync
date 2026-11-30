@@ -288,7 +288,7 @@ Notion AI meeting-notes blocks are metadata containers: the block itself holds a
 | `## Notes` | Always fetched | Omitted from output if empty |
 | `## Transcript` | Only when `includeTranscript: true` | Can be large; opt-in per global or per-source config |
 
-Both `transcription` (pre-2026-03-11 API) and `meeting_notes` (2026-03-11+) block types are supported. Meeting-notes content is read-only in the Notion API; on `push`, the rendered Summary/Notes/Transcript sections are skipped so round-trips do not error.
+Both `transcription` (pre-2026-03-11 API) and `meeting_notes` (2026-03-11+) block types are supported. Meeting-notes content is read-only in the Notion API. Pull wraps the rendered sections in `<!-- notion-rsync:meeting-notes:start -->` / `<!-- notion-rsync:meeting-notes:end -->` markers; on `push`, everything between the markers is skipped, and the clear step leaves existing `meeting_notes`/`transcription` blocks in place instead of deleting them. Pushed content is appended after those preserved blocks. Edits made inside the markers are not pushed.
 
 ```json
 {

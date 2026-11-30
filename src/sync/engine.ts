@@ -2,12 +2,18 @@
  * Sync engine - orchestrates the sync process
  */
 
-import { mkdir, unlink } from "node:fs/promises";
+import { access, mkdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { log } from "../utils/logger.ts";
 import type { EffectiveSelectors } from "../config/load.ts";
 import { createNotionClient } from "../notion/client.ts";
-import { buildTree, fetchAllBlocks, countPages, flattenTree } from "../notion/tree.ts";
+import {
+  buildTree,
+  fetchAllBlocks,
+  countPages,
+  flattenTree,
+  type CachedPageState,
+} from "../notion/tree.ts";
 import { writePageTree } from "../markdown/writer.ts";
 import {
   INDEX_DIR,
@@ -105,22 +111,27 @@ export async function sync(options: SyncOptions): Promise<void> {
   const pageCount = countPages(tree);
   log.info(`Found ${pageCount} pages`);
 
-  // 4. Build cached Notion timestamps from prior index (used for incremental skip in Phase 3)
-  const cachedNotionLastEdited = buildCachedNotionLastEditedMap(index);
-  log.debug(
-    `Loaded ${cachedNotionLastEdited.size} cached notionLastEdited entries from prior index`
+  // 4. Build incremental-skip cache from prior index entries that are still valid
+  const flattenRoot = options.flattenRoot === true;
+  const includeTranscript = options.selectors?.includeTranscript ?? false;
+  const cache = await buildIncrementalCache(
+    options.outputDir,
+    index,
+    flattenRoot,
+    includeTranscript
   );
+  log.debug(`Loaded ${cache.size} reusable incremental cache entries from prior index`);
 
   // 5. Fetch all blocks
   log.info("Fetching page content...");
-  const treeWithBlocks = await fetchAllBlocks(client, tree, cachedNotionLastEdited);
+  const treeWithBlocks = await fetchAllBlocks(client, tree, cache);
 
   // 6. Convert to markdown and write files
   log.info("Writing markdown files...");
   const results = await writePageTree(treeWithBlocks, {
     outputDir: options.outputDir,
     dryRun: options.dryRun,
-    ...(options.flattenRoot === true ? { flattenRoot: true } : {}),
+    ...(flattenRoot ? { flattenRoot: true } : {}),
   });
 
   log.info(`Processed ${results.size} pages`);
@@ -140,17 +151,19 @@ export async function sync(options: SyncOptions): Promise<void> {
       title: result.title,
       lastEdited: new Date().toISOString(),
       notionLastEdited: node?.lastEditedTime,
+      ...(includeTranscript ? { includeTranscript: true } : {}),
     };
   }
 
   const updatedIndex: SyncIndex = {
     ...index,
     lastSync: new Date().toISOString(),
+    flattenRoot,
     pages,
   };
   await writeIndex(options.outputDir, updatedIndex);
 
-  // 8. Remove stale files (pages deleted in Notion)
+  // 8. Remove stale files (pages deleted in Notion, or moved to a new path)
   const stalePageIds = findStalePages(index.pages, pages);
   if (stalePageIds.length > 0) {
     log.info(`Removing ${stalePageIds.length} stale files...`);
@@ -161,32 +174,59 @@ export async function sync(options: SyncOptions): Promise<void> {
 }
 
 /**
- * Build a lookup of page id to cached Notion last_edited_time from the prior sync index.
+ * Build the incremental-skip cache from the prior sync index. An entry is only
+ * reusable when its file is still on disk, it was rendered with the current
+ * includeTranscript setting, and the output layout (flattenRoot) is unchanged.
+ * Anything else is refetched and rewritten.
  */
-function buildCachedNotionLastEditedMap(index: SyncIndex): Map<string, string> {
-  const cached = new Map<string, string>();
-  for (const [pageId, state] of Object.entries(index.pages)) {
-    if (state.notionLastEdited !== undefined) {
-      cached.set(pageId, state.notionLastEdited);
-    }
+async function buildIncrementalCache(
+  outputDir: string,
+  index: SyncIndex,
+  flattenRoot: boolean,
+  includeTranscript: boolean
+): Promise<Map<string, CachedPageState>> {
+  const cache = new Map<string, CachedPageState>();
+  if ((index.flattenRoot ?? false) !== flattenRoot) {
+    return cache;
   }
-  return cached;
+
+  for (const [pageId, state] of Object.entries(index.pages)) {
+    if (state.notionLastEdited === undefined) continue;
+    if ((state.includeTranscript ?? false) !== includeTranscript) continue;
+    if (!(await fileExists(join(outputDir, state.path)))) continue;
+    cache.set(pageId, { lastEdited: state.notionLastEdited, title: state.title });
+  }
+  return cache;
 }
 
 /**
- * Find page IDs that exist in old index but not in new results
+ * Return true when a file exists at `filePath`.
+ */
+async function fileExists(filePath: string): Promise<boolean> {
+  try {
+    await access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Find page IDs whose old file is no longer wanted: the page is gone from the
+ * new results, or it now lives at a different path that no other page claims.
  */
 function findStalePages(
   oldPages: Record<string, PageState>,
   newPages: Record<string, PageState>
 ): string[] {
-  const stale: string[] = [];
-  for (const pageId of Object.keys(oldPages)) {
-    if (!(pageId in newPages)) {
-      stale.push(pageId);
-    }
-  }
-  return stale;
+  const newPaths = new Set(Object.values(newPages).map((state) => state.path));
+  return Object.entries(oldPages)
+    .filter(([pageId, state]) => {
+      const current = newPages[pageId];
+      if (!current) return true;
+      return current.path !== state.path && !newPaths.has(state.path);
+    })
+    .map(([pageId]) => pageId);
 }
 
 /**

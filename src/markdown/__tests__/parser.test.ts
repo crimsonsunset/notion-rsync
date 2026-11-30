@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect } from "bun:test";
+import { MEETING_NOTES_END, MEETING_NOTES_START } from "../blocks.ts";
 import { parseMarkdownBlocks, type BlockRequest } from "../parser.ts";
 
 function types(blocks: BlockRequest[]): string[] {
@@ -124,36 +125,37 @@ describe("parseMarkdownBlocks", () => {
     expect(types(blocks)).toEqual(["paragraph"]);
   });
 
-  it("skips read-only meeting-notes sections on push", () => {
+  it("skips the generated meeting-notes span on push, including nested headings", () => {
     const md = [
       "# Dev Sync",
+      "",
+      MEETING_NOTES_START,
       "",
       "## Summary",
       "",
       "Summary content",
       "",
+      "## Decisions",
+      "",
+      "More summary content",
+      "",
       "## Notes",
       "",
       "Notes content",
-      "",
-      "## Transcript",
-      "",
-      "Transcript content",
-      "",
-      "## Follow-up",
-      "",
+      MEETING_NOTES_END,
       "User-added paragraph.",
     ].join("\n");
     const blocks = parseMarkdownBlocks(md);
-    expect(types(blocks)).toEqual(["heading_1", "heading_2", "paragraph"]);
+    expect(types(blocks)).toEqual(["heading_1", "paragraph"]);
     expect(
-      (blocks[1]!["heading_2"] as { rich_text: Array<{ text: { content: string } }> }).rich_text[0]!
-        .text.content
-    ).toBe("Follow-up");
-    expect(
-      (blocks[2]!["paragraph"] as { rich_text: Array<{ text: { content: string } }> }).rich_text[0]!
+      (blocks[1]!["paragraph"] as { rich_text: Array<{ text: { content: string } }> }).rich_text[0]!
         .text.content
     ).toBe("User-added paragraph.");
+  });
+
+  it("keeps user-authored Summary/Notes/Transcript sections outside the markers", () => {
+    const blocks = parseMarkdownBlocks("# Project\n\n## Notes\n\nKeep this");
+    expect(types(blocks)).toEqual(["heading_1", "heading_2", "paragraph"]);
   });
 
   it("separates blocks across blank lines", () => {

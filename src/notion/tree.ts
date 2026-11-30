@@ -394,33 +394,37 @@ export async function fetchPageBlocks(client: Client, node: PageNode): Promise<P
   };
 }
 
-/**
- * Return true when a node's Notion last_edited_time matches the prior sync index cache.
- */
-function isIncrementallyUnchanged(
-  node: PageNode,
-  cachedNotionLastEdited?: Map<string, string>
-): boolean {
-  if (!cachedNotionLastEdited) {
-    return false;
-  }
+/** Prior-sync state used to skip a page's block fetch. */
+export interface CachedPageState {
+  /** Notion last_edited_time recorded at the last write. */
+  lastEdited: string;
+  /** Title the last write used (may be block-derived), so the path stays stable. */
+  title: string;
+}
 
-  const cachedTime = cachedNotionLastEdited.get(node.id);
-  return cachedTime !== undefined && node.lastEditedTime === cachedTime;
+/**
+ * Return the cached state when a node's Notion last_edited_time matches the prior sync index.
+ */
+function findUnchangedCache(
+  node: PageNode,
+  cache?: Map<string, CachedPageState>
+): CachedPageState | undefined {
+  const cached = cache?.get(node.id);
+  return cached !== undefined && node.lastEditedTime === cached.lastEdited ? cached : undefined;
 }
 
 /**
  * Fetch blocks for all pages in the tree (parallel).
  * Skips block fetch for database/excluded nodes and pages whose last_edited_time
- * matches the cached value from the prior sync index.
+ * matches the cached value from the prior sync index. Skipped pages take the
+ * cached title so their output path matches the last written file.
  */
 export async function fetchAllBlocks(
   client: Client,
   tree: PageNode,
-  cachedNotionLastEdited?: Map<string, string>
+  cache?: Map<string, CachedPageState>
 ): Promise<PageNode> {
-  const unchanged = isIncrementallyUnchanged(tree, cachedNotionLastEdited);
-  const skipFetch = tree.isDatabase || tree.excluded || unchanged;
+  const unchanged = tree.isDatabase || tree.excluded ? undefined : findUnchangedCache(tree, cache);
 
   if (unchanged) {
     log.debug(
@@ -428,12 +432,17 @@ export async function fetchAllBlocks(
     );
   }
 
-  const withBlocks = skipFetch ? tree : await fetchPageBlocks(client, tree);
+  let withBlocks: PageNode;
+  if (tree.isDatabase || tree.excluded) {
+    withBlocks = tree;
+  } else if (unchanged) {
+    withBlocks = { ...tree, title: unchanged.title };
+  } else {
+    withBlocks = await fetchPageBlocks(client, tree);
+  }
 
   // Fetch children's blocks in parallel
-  const childPromises = withBlocks.children.map((child) =>
-    fetchAllBlocks(client, child, cachedNotionLastEdited)
-  );
+  const childPromises = withBlocks.children.map((child) => fetchAllBlocks(client, child, cache));
   const childrenWithBlocks = await runWithConcurrency(childPromises, treeConcurrency);
 
   return {

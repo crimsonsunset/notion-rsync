@@ -3,11 +3,21 @@
  */
 
 import { describe, it, expect } from "bun:test";
-import { blockToMarkdown, type NotionBlock } from "../blocks.ts";
+import {
+  blockToMarkdown,
+  MEETING_NOTES_END,
+  MEETING_NOTES_START,
+  type NotionBlock,
+} from "../blocks.ts";
 import type { MeetingContent, MeetingNotesBlockResponse } from "../../notion/client.ts";
 
 const PAGE_ID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const MEETING_BLOCK_ID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+/** Wrap expected section markdown in the generated meeting-notes markers. */
+function wrapped(body: string): string {
+  return `${MEETING_NOTES_START}\n\n${body}\n${MEETING_NOTES_END}\n`;
+}
 
 /** Build a minimal paragraph block for section content. */
 function paragraphBlock(id: string, text: string): NotionBlock {
@@ -100,7 +110,7 @@ describe("blockToMarkdown meeting-notes rendering", () => {
     const result = blockToMarkdown(block as NotionBlock);
 
     expect(result).toBe(
-      "# Dev Sync\n\n## Summary\n\nSummary content\n\n## Notes\n\nNotes content\n"
+      wrapped("# Dev Sync\n\n## Summary\n\nSummary content\n\n## Notes\n\nNotes content\n")
     );
     expect(result).not.toContain("Status:");
   });
@@ -114,7 +124,7 @@ describe("blockToMarkdown meeting-notes rendering", () => {
 
     const result = blockToMarkdown(block as NotionBlock);
 
-    expect(result).toBe("# Dev Sync\n\n## Summary\n\nSummary content\n");
+    expect(result).toBe(wrapped("# Dev Sync\n\n## Summary\n\nSummary content\n"));
     expect(result).not.toContain("## Notes");
   });
 
@@ -125,7 +135,7 @@ describe("blockToMarkdown meeting-notes rendering", () => {
 
     const result = blockToMarkdown(block as NotionBlock);
 
-    expect(result).toBe("# Dev Sync\n");
+    expect(result).toBe(wrapped("# Dev Sync\n"));
     expect(result).not.toContain("## Summary");
     expect(result).not.toContain("## Notes");
   });

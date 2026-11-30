@@ -233,4 +233,51 @@ describe("sync incremental block fetch", () => {
 
     expect(fetchBlocksMock).not.toHaveBeenCalled();
   });
+
+  it("refetches and rewrites when the cached output file is missing", async () => {
+    await sync({ outputDir, notionToken: "fake-token", dryRun: false, rootPageId: SYNC_ROOT_ID });
+    const leafPath = join(outputDir, (await loadIndex(outputDir))!.pages[STALE_LEAF_ID]!.path);
+    await rm(leafPath);
+    fetchBlocksMock.mockClear();
+
+    await sync({ outputDir, notionToken: "fake-token", dryRun: false, rootPageId: SYNC_ROOT_ID });
+
+    expect(fetchBlocksMock).toHaveBeenCalledWith(fakeClient, STALE_LEAF_ID);
+    await expectFileExists(leafPath);
+  });
+
+  it("refetches every page when includeTranscript changes", async () => {
+    await sync({ outputDir, notionToken: "fake-token", dryRun: false, rootPageId: SYNC_ROOT_ID });
+    fetchBlocksMock.mockClear();
+
+    await sync({
+      outputDir,
+      notionToken: "fake-token",
+      dryRun: false,
+      rootPageId: SYNC_ROOT_ID,
+      selectors: { ...dateSelectors(undefined), includeTranscript: true },
+    });
+
+    expect(fetchBlocksMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("refetches and moves files when flattenRoot changes", async () => {
+    await sync({ outputDir, notionToken: "fake-token", dryRun: false, rootPageId: SYNC_ROOT_ID });
+    const oldLeafPath = (await loadIndex(outputDir))!.pages[STALE_LEAF_ID]!.path;
+    fetchBlocksMock.mockClear();
+
+    await sync({
+      outputDir,
+      notionToken: "fake-token",
+      dryRun: false,
+      rootPageId: SYNC_ROOT_ID,
+      flattenRoot: true,
+    });
+
+    const newLeafPath = (await loadIndex(outputDir))!.pages[STALE_LEAF_ID]!.path;
+    expect(fetchBlocksMock).toHaveBeenCalledTimes(2);
+    expect(newLeafPath).not.toBe(oldLeafPath);
+    await expectFileExists(join(outputDir, newLeafPath));
+    await expect(access(join(outputDir, oldLeafPath))).rejects.toThrow();
+  });
 });
